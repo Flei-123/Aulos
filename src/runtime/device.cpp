@@ -93,11 +93,14 @@ extern "C" void aul_get_health(aul_system *sys, aul_health *out) {
     out->dropouts          = sys->dropouts.load(std::memory_order_relaxed);
     out->non_finite_blocks = sys->nonFiniteBlocks.load(std::memory_order_relaxed);
     out->restarts          = sys->restarts.load(std::memory_order_relaxed);
+    out->stream_underruns  = sys->streams.underruns.load(std::memory_order_relaxed);
 }
 
 extern "C" aul_result aul_restart_device(aul_system *sys) {
     if (!sys) return AUL_ERR_INVALID_ARG;
     aul::closeDevice(sys);
+    sys->offline = false;
+    sys->streams.startWorker();
     /* Samples were resampled to the old rate at load time, so the new device
      * must be opened at the same rate; miniaudio converts if it has to. */
     if (!aul::openDevice(sys)) return AUL_ERR_DEVICE;

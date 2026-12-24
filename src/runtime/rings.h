@@ -18,7 +18,8 @@ enum CmdType {
     CMD_SET_POSITION,
     CMD_SET_VOLUME,
     CMD_SET_PITCH,
-    CMD_SET_PARAM
+    CMD_SET_PARAM,
+    CMD_SET_EFFECT /* slot = bus, a = effect, b = parameter */
 };
 
 struct Command {
@@ -26,7 +27,8 @@ struct Command {
     uint32_t slot = 0;
     uint32_t generation = 0;
     int32_t  a = 0;            /* eventId / param index                       */
-    int32_t  b = 0;            /* sampleId                                    */
+    int32_t  b = 0;            /* sampleId / effect parameter                 */
+    int32_t  stream = -1;      /* CMD_START: stream slot of a streamed event  */
     int32_t  busOverride = -1; /* CMD_START: >= 0 routes the voice to this bus */
     float    f0 = 0, f1 = 0;   /* volume / pitch / fade / param value         */
     float    px = 0, py = 0, pz = 0;

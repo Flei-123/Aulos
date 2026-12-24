@@ -3,6 +3,8 @@
 #ifndef AUL_RUNTIME_BUS_H
 #define AUL_RUNTIME_BUS_H
 
+#include "fx/effect.h"
+
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -14,6 +16,13 @@ namespace aul {
 
 constexpr uint32_t kBlockFrames = 128; /* internal mixing block */
 
+/* Post fader copy of a bus into another one, e.g. everything into one hall. */
+struct Send {
+    int target = 0;
+    std::atomic<float> level{0.0f};
+    float current = 0.0f; /* audio thread */
+};
+
 struct Bus {
     std::string name;
     int   parent = -1;
@@ -21,6 +30,9 @@ struct Bus {
     std::atomic<uint8_t> muted{0};  /* separate from the fader, see aul_set_bus_mute */
     float currentVolume = 1.0f;
     std::vector<float> buffer;      /* audio thread scratch, stereo interleaved */
+    std::vector<std::unique_ptr<fx::Effect>> effects; /* pre fader, in order */
+    std::vector<int> keys;          /* per effect: sidechain bus or -1 */
+    std::vector<std::unique_ptr<Send>> sends;
 };
 
 struct BusGraph {
@@ -31,11 +43,16 @@ struct BusGraph {
     int find(const std::string &name) const;
     int findOrCreate(const std::string &name);
     void setParent(int bus, int parent);
-    void rebuildOrder();
+    /* false when parents, sends and sidechains form a loop */
+    bool rebuildOrder();
     void clearBuffers(uint32_t frames);
-    /* Applies the faders and sums every bus into its parent, roots into out. */
-    void foldDown(float *out, uint32_t frames);
+    /* Runs effects and faders, feeds sends and sums every bus into its parent,
+     * roots into out. Returns false if a bus had to be silenced (NaN/Inf). */
+    bool foldDown(float *out, uint32_t frames);
 };
+
+/* A single NaN would poison every filter downstream and stay there forever. */
+bool silenceIfNotFinite(float *stereo, uint32_t frames);
 
 } // namespace aul
 

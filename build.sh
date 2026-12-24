@@ -17,10 +17,20 @@ mkdir -p "$OUT/obj"
 MA="$OUT/obj/miniaudio_impl.o"
 [ "$MA" -nt extern/miniaudio.h ] || "$CC" -O2 -Iextern -fPIC -c src/core/miniaudio_impl.c -o "$MA"
 
+# true when the object is missing or older than its source or any of its headers
+stale() {
+    [ -f "$1" ] && [ -f "${1%.o}.d" ] || return 0
+    local dep
+    for dep in $(sed -e 's/^[^:]*://' -e 's/\\$//' "${1%.o}.d"); do
+        [ "$dep" -nt "$1" ] && return 0
+    done
+    return 1
+}
+
 OBJECTS="$MA"
 for src in $(find src -name '*.cpp' | sort); do
     obj="$OUT/obj/$(echo "${src#src/}" | tr / _ | sed 's/\.cpp$/.o/')"
-    "$CXX" $CXXFLAGS -fPIC -c "$src" -o "$obj"
+    if stale "$obj"; then "$CXX" $CXXFLAGS -MMD -fPIC -c "$src" -o "$obj"; fi
     OBJECTS="$OBJECTS $obj"
 done
 
@@ -29,8 +39,8 @@ rm -f "$OUT/libaulos.a"
 [ -n "${LIB_ONLY:-}" ] && { echo "built: $OUT/libaulos.a"; exit 0; }
 
 "$CXX" $CXXFLAGS -shared -DAULOS_BUILD_SHARED $OBJECTS -o "$OUT/libaulos.so" $LIBS
-for tool in tests/test_aulos tests/bench_aulos tools/aulos_demo; do
-    "$CXX" $CXXFLAGS $tool.cpp -o "$OUT/$(basename $tool)" "$OUT/libaulos.a" $LIBS
+for tool in tests/test_aulos tests/test_health tests/test_fx tests/test_stream tests/bench_aulos tools/aulos_demo; do
+    "$CXX" $CXXFLAGS -Isrc $tool.cpp -o "$OUT/$(basename $tool)" "$OUT/libaulos.a" $LIBS
 done
 
-echo "built: $OUT/libaulos.a, $OUT/libaulos.so, $OUT/test_aulos, $OUT/bench_aulos, $OUT/aulos_demo"
+echo "built: $OUT/libaulos.a, $OUT/libaulos.so, tests, $OUT/bench_aulos, $OUT/aulos_demo"

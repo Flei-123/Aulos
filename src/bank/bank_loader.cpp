@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // JSON bank -> buses and events. Game thread, with the audio thread parked.
 #include "core/json.h"
+#include "runtime/bus_config.h"
 #include "runtime/system.h"
 
 #include <algorithm>
@@ -34,6 +35,36 @@ int loadSample(aul_system *sys, const std::string &relativePath) {
     return id;
 }
 
+/* A streamed file stays on disk; an archive entry stays encoded in memory. */
+int loadStreamSource(aul_system *sys, const std::string &relativePath) {
+    auto it = sys->streamIndex.find(relativePath);
+    if (it != sys->streamIndex.end()) return it->second;
+
+    aul::StreamSource source;
+    source.path = aul::joinPath(sys->assetRoot, relativePath);
+    if (sys->files.read) {
+        std::shared_ptr<std::vector<uint8_t>> bytes(new std::vector<uint8_t>());
+        if (!sys->files.readAll(source.path, *bytes)) {
+            sys->lastError = "cannot read stream: " + source.path;
+            return -1;
+        }
+        source.bytes = bytes;
+    }
+    /* open once now, so a broken file fails the load and not the first play */
+    int probe = sys->streams.open(source, false, sys->sampleRate);
+    if (probe < 0) {
+        sys->lastError = "cannot decode stream: " + source.path;
+        return -1;
+    }
+    sys->streams.release(probe);
+    sys->streams.service();
+
+    int id = (int)sys->streamSources.size();
+    sys->streamSources.push_back(std::move(source));
+    sys->streamIndex[relativePath] = id;
+    return id;
+}
+
 void loadBuses(aul_system *sys, const auljson::Value &list) {
     for (const auljson::Value &entry : list.array) {
         std::string name = entry.memberString("name", "");
@@ -53,6 +84,7 @@ void loadBuses(aul_system *sys, const auljson::Value &list) {
 }
 
 bool loadEventSamples(aul_system *sys, const auljson::Value &entry, EventDef &def) {
+    def.stream = entry.memberBool("stream", false);
     std::vector<const auljson::Value *> paths;
     const auljson::Value *list = entry.find("samples");
     if (list && list->isArray()) {
@@ -62,7 +94,7 @@ bool loadEventSamples(aul_system *sys, const auljson::Value &entry, EventDef &de
     }
     for (const auljson::Value *path : paths) {
         if (path->type != auljson::Type::String) continue;
-        int id = loadSample(sys, path->string);
+        int id = def.stream ? loadStreamSource(sys, path->string) : loadSample(sys, path->string);
         if (id < 0) return false;
         def.samples.push_back(id);
     }
@@ -178,8 +210,11 @@ aul_result loadBank(aul_system *sys, const char *path) {
 
     /* buses first, so events can reference them */
     const auljson::Value *buses = root.find("buses");
-    if (buses && buses->isArray()) loadBuses(sys, *buses);
-    sys->mix.rebuildOrder();
+    if (buses && buses->isArray()) {
+        loadBuses(sys, *buses);
+        aul_result routed = aul::loadBusRouting(sys, *buses);
+        if (routed != AUL_OK) return routed;
+    }
 
     const auljson::Value *events = root.find("events");
     if (!events || !events->isArray()) {

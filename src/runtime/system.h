@@ -11,6 +11,7 @@
 #include "core/miniaudio_config.h"
 #include "limiter.h"
 #include "rings.h"
+#include "stream/stream.h"
 #include "voice.h"
 
 #include <atomic>
@@ -33,7 +34,10 @@ struct aul_system {
     std::unordered_map<std::string, int> sampleIndex;
     std::vector<aul::EventDef> events;
     std::unordered_map<std::string, int> eventIndex;
+    std::vector<aul::StreamSource> streamSources;
+    std::unordered_map<std::string, int> streamIndex;
     aul::BusGraph mix;
+    aul::StreamPool streams;
 
     /* voices */
     std::unique_ptr<aul::VoiceShared[]> shared;
@@ -70,6 +74,7 @@ struct aul_system {
     ma_device device{};
 #endif
     bool deviceOpen = false;
+    bool offline = false; /* no worker thread may exist: render() decodes */
     std::atomic<uint64_t> callbacks{0};
     std::atomic<uint64_t> dropouts{0};
     std::atomic<uint64_t> nonFiniteBlocks{0};
@@ -83,6 +88,8 @@ void processCommands(aul_system *sys);
 void renderVoices(aul_system *sys, uint32_t frames, uint32_t &activeCount);
 
 bool openDevice(aul_system *sys);
+/* Ends a live voice on the audio thread and hands its slot back. */
+void endVoice(aul_system *sys, uint32_t slot, Voice &v);
 void closeDevice(aul_system *sys);
 
 /* Parks the audio thread for as long as it lives, so tables it reads can be

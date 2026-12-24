@@ -24,6 +24,9 @@ struct FileSource {
 bool decodeAudio(const std::vector<uint8_t> &bytes, uint32_t sampleRate,
                  std::vector<float> &data, uint32_t &channels);
 
+/* the sample rate the file was recorded at, 0 when unreadable */
+uint32_t sourceRate(const std::vector<uint8_t> &bytes);
+
 std::string joinPath(const std::string &root, const std::string &path);
 
 } // namespace aul

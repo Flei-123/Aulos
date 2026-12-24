@@ -29,7 +29,8 @@ struct ParamMapping {
 
 struct EventDef {
     std::string name;
-    std::vector<int> samples;
+    std::vector<int> samples;     /* sample ids, or stream source ids      */
+    bool  stream        = false;  /* decode while playing, for long files  */
     int   bus           = 0;
     float volume        = 1.0f;
     float volumeRandom  = 0.0f;   /* +/- fraction, 0.15 -> 85%..115%        */

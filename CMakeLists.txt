@@ -91,6 +91,14 @@ if(AULOS_BUILD_TESTS)
                      ${CMAKE_CURRENT_SOURCE_DIR}/examples/test_bank.json
                      ${CMAKE_CURRENT_SOURCE_DIR}/assets)
 
+    foreach(name health fx stream)
+        add_executable(test_${name} tests/test_${name}.cpp)
+        target_include_directories(test_${name} PRIVATE src extern)
+        target_link_libraries(test_${name} PRIVATE aulos)
+        add_test(NAME aulos_${name} COMMAND test_${name}
+                 WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    endforeach()
+
     add_executable(bench_aulos tests/bench_aulos.cpp)
     target_link_libraries(bench_aulos PRIVATE aulos)
 

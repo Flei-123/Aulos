@@ -49,6 +49,15 @@ bool decodeAudio(const std::vector<uint8_t> &bytes, uint32_t sampleRate,
     return channels != 0 && !data.empty();
 }
 
+uint32_t sourceRate(const std::vector<uint8_t> &bytes) {
+    ma_decoder decoder;
+    if (bytes.empty() || ma_decoder_init_memory(bytes.data(), bytes.size(), nullptr, &decoder) != MA_SUCCESS)
+        return 0;
+    const uint32_t rate = decoder.outputSampleRate;
+    ma_decoder_uninit(&decoder);
+    return rate;
+}
+
 std::string joinPath(const std::string &root, const std::string &path) {
     if (root.empty() || (!path.empty() && path[0] == '/')) return path;
     return root.back() == '/' ? root + path : root + "/" + path;

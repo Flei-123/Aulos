@@ -25,6 +25,7 @@ struct Voice {
     uint32_t generation = 0;
     int      eventId    = -1;
     int      sampleId   = -1;
+    int      stream     = -1; /* >= 0: reads from the stream pool instead */
     int      bus        = 0;
 
     double   cursor     = 0.0;

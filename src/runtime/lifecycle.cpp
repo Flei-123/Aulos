@@ -30,7 +30,8 @@ extern "C" aul_result aul_create(const aul_config *config, aul_system **outSyste
     sys->mix.findOrCreate("master");
     sys->mix.rebuildOrder();
 
-    if (config && config->enable_device && !aul::openDevice(sys)) {
+    sys->offline = !(config && config->enable_device);
+    if (!sys->offline && !aul::openDevice(sys)) {
         delete sys;
         return AUL_ERR_DEVICE;
     }

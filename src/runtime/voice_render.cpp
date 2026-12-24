@@ -12,8 +12,7 @@ constexpr float kSpeedOfSound = 343.0f;
 
 void stopVoice(aul_system *sys, uint32_t slot, Voice &v, float fadeSeconds) {
     if (fadeSeconds <= 0.0f) {
-        v.playing = false;
-        sys->reclaims.push(Reclaim{slot, v.generation});
+        endVoice(sys, slot, v);
     } else {
         v.stopping = true;
         v.fadeDelta = -1.0f / (fadeSeconds * (float)sys->sampleRate);
@@ -24,7 +23,9 @@ void startVoice(aul_system *sys, const Command &cmd) {
     /* A start on an already playing slot is a steal: just overwrite. No
      * reclaim is pushed for the old voice, so the slot stays owned. */
     Voice &v = sys->voices[cmd.slot];
+    if (v.playing && v.stream >= 0) sys->streams.release(v.stream);
     v = Voice();
+    v.stream     = cmd.stream;
     v.playing    = true;
     v.generation = cmd.generation;
     v.eventId    = cmd.a;
@@ -182,6 +183,41 @@ struct SampleReader {
     void advance(Voice &v, double pitch) const { v.cursor += pitch; }
 };
 
+/* The same reading rule over a ring that a worker thread keeps filling. */
+struct StreamReader {
+    StreamPool &pool;
+    const int slot;
+    bool starved = false;
+
+    uint32_t channels() const { return pool.channels(slot); }
+
+    bool read(Voice &v, float &left, float &right) {
+        const uint32_t ready = pool.available(slot);
+        const bool ended = pool.ended(slot);
+        starved = !ended && ready < 2;
+        if (starved) {
+            pool.underruns.fetch_add(1, std::memory_order_relaxed);
+            left = right = 0.0f;
+            return true;
+        }
+        if (ready == 0) return false;
+        const float *a = pool.frame(slot, 0);
+        const float *b = pool.frame(slot, ready > 1 ? 1 : 0);
+        const float frac = (float)v.cursor;
+        left = a[0] + (b[0] - a[0]) * frac;
+        right = a[1] + (b[1] - a[1]) * frac;
+        return true;
+    }
+
+    void advance(Voice &v, double pitch) {
+        if (starved) return;
+        v.cursor += pitch;
+        uint32_t whole = (uint32_t)v.cursor;
+        v.cursor -= whole;
+        pool.consume(slot, std::min(whole, pool.available(slot)));
+    }
+};
+
 struct LowPass {
     bool active = false;
     float a = 1.0f;
@@ -222,29 +258,42 @@ bool mixVoice(Voice &v, Reader reader, const Targets &t, const LowPass &filter, 
     const float stepL = (t.gainL - v.gainL) / (float)frames;
     const float stepR = (t.gainR - v.gainR) / (float)frames;
 
+    /* locals: stores through dst could alias the voice and force reloads */
+    float gainL = v.gainL, gainR = v.gainR;
+    bool finished = true;
     for (uint32_t n = 0; n < frames; ++n) {
         float left, right;
-        if (!reader.read(v, left, right)) return true;
+        if (!reader.read(v, left, right)) break;
         if (filter.active) filter.run(v, reader.channels(), left, right);
 
-        v.gainL += stepL;
-        v.gainR += stepR;
-        dst[n * 2 + 0] += left  * v.gainL;
-        dst[n * 2 + 1] += right * v.gainR;
+        gainL += stepL;
+        gainR += stepR;
+        dst[n * 2 + 0] += left  * gainL;
+        dst[n * 2 + 1] += right * gainR;
         reader.advance(v, t.pitch);
 
         if (v.stopping) {
             v.fade += v.fadeDelta;
             if (v.fade <= 0.0f) {
                 v.fade = 0.0f;
-                return true;
+                break;
             }
         }
+        if (n + 1 == frames) finished = false;
     }
-    return false;
+    v.gainL = gainL;
+    v.gainR = gainR;
+    return finished;
 }
 
 } // namespace
+
+void endVoice(aul_system *sys, uint32_t slot, Voice &v) {
+    v.playing = false;
+    if (v.stream >= 0) sys->streams.release(v.stream);
+    v.stream = -1;
+    sys->reclaims.push(Reclaim{slot, v.generation});
+}
 
 void processCommands(aul_system *sys) {
     Command cmd;
@@ -252,6 +301,10 @@ void processCommands(aul_system *sys) {
         if (cmd.type == CMD_STOP_ALL) {
             for (uint32_t i = 0; i < sys->maxVoices; ++i)
                 if (sys->voices[i].playing) stopVoice(sys, i, sys->voices[i], cmd.f0);
+            continue;
+        }
+        if (cmd.type == CMD_SET_EFFECT) {
+            sys->mix.buses[cmd.slot]->effects[(size_t)cmd.a]->set(cmd.b, cmd.f0);
             continue;
         }
         if (cmd.slot >= sys->maxVoices) continue;
@@ -287,15 +340,18 @@ void renderVoices(aul_system *sys, uint32_t frames, uint32_t &activeCount) {
         ++activeCount;
 
         const EventDef &def = sys->events[(size_t)v.eventId];
-        const Sample &smp = sys->samples[(size_t)v.sampleId];
-        const Targets t = voiceTargets(sys, v, def, smp.channels >= 2);
+        const bool streamed = v.stream >= 0;
+        const uint32_t channels = streamed ? sys->streams.channels(v.stream)
+                                           : sys->samples[(size_t)v.sampleId].channels;
+        const Targets t = voiceTargets(sys, v, def, channels >= 2);
         const LowPass filter(t.cutoff, sampleRate);
         float *dst = sys->mix.buses[(size_t)v.bus]->buffer.data();
 
-        if (mixVoice(v, SampleReader{smp, v.loop}, t, filter, dst, frames)) {
-            v.playing = false;
-            sys->reclaims.push(Reclaim{i, v.generation});
-        }
+        const bool finished =
+            streamed ? mixVoice(v, StreamReader{sys->streams, v.stream}, t, filter, dst, frames)
+                     : mixVoice(v, SampleReader{sys->samples[(size_t)v.sampleId], v.loop}, t, filter,
+                                dst, frames);
+        if (finished) endVoice(sys, i, v);
     }
 }
 

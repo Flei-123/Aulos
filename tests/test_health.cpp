@@ -43,6 +43,16 @@ int main() {
     aul_set_bus_volume(sys, "music", nan);
     check("NaN and Inf from the host are ignored", peakAfter(sys, 512) == before);
 
+    aul::BusGraph graph;
+    graph.findOrCreate("master");
+    graph.rebuildOrder();
+    std::vector<float> out(256, 0.0f);
+    graph.buses[0]->buffer[3] = nan;
+    check("a poisoned bus is reported", !graph.foldDown(out.data(), 128));
+    bool finite = true;
+    for (float v : out) finite &= std::isfinite(v);
+    check("a poisoned bus reaches the output as silence", finite);
+
     aul_destroy(sys);
     return harness::report();
 }

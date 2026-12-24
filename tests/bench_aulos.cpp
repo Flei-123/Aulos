@@ -8,7 +8,7 @@
 
 #include "aulos.h"
 
-#include <chrono>
+#include <ctime>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -22,8 +22,19 @@ aul_vec3 v3(float x, float y, float z) {
     return v;
 }
 
+/* the budget case: EQ and compressor on four buses, all feeding one hall */
+void addMixEffects(aul_system *sys) {
+    const char *chain = "[{\"type\":\"eq\",\"bands\":[{\"type\":\"highpass\",\"freq\":40},"
+                        "{\"type\":\"peak\",\"freq\":2500,\"gain\":-2}]},{\"type\":\"compressor\"}]";
+    aul_ensure_bus(sys, "ui", "master");
+    aul_ensure_bus(sys, "hall", "master");
+    for (const char *bus : {"sfx", "music", "ui", "master"}) aul_set_bus_effects(sys, bus, chain);
+    aul_set_bus_effects(sys, "hall", "[{\"type\":\"reverb\",\"mix\":1,\"decay\":2.5}]");
+    for (const char *bus : {"sfx", "music", "ui"}) aul_set_bus_send(sys, bus, "hall", 0.3f);
+}
+
 double runCase(const char *label, const char *bank, const char *assets,
-               const char *eventName, int voices, bool spatial, double seconds) {
+               const char *eventName, int voices, bool spatial, double seconds, bool effects = false) {
     aul_config config;
     std::memset(&config, 0, sizeof config);
     config.sample_rate = 48000;
@@ -39,6 +50,7 @@ double runCase(const char *label, const char *bank, const char *assets,
         return -1.0;
     }
     aul_set_listener(sys, v3(0, 0, 0), v3(0, 0, -1), v3(0, 1, 0), v3(0, 0, 0));
+    if (effects) addMixEffects(sys);
 
     for (int i = 0; i < voices; ++i) {
         float angle = (float)i * 0.37f;
@@ -55,7 +67,8 @@ double runCase(const char *label, const char *bank, const char *assets,
     /* warm up so the first block does not pay for page faults */
     aul_render(sys, buffer.data(), blockFrames);
 
-    auto start = std::chrono::steady_clock::now();
+    /* CPU time, not wall time: the figure is "share of one core" */
+    const std::clock_t start = std::clock();
     uint64_t rendered = 0;
     uint64_t frameCounter = 0;
     while (rendered < totalFrames) {
@@ -67,9 +80,7 @@ double runCase(const char *label, const char *bank, const char *assets,
             frameCounter = 0;
         }
     }
-    auto end = std::chrono::steady_clock::now();
-
-    double elapsed = std::chrono::duration<double>(end - start).count();
+    double elapsed = (double)(std::clock() - start) / CLOCKS_PER_SEC;
     double audioSeconds = (double)rendered / 48000.0;
     double realtimeFactor = audioSeconds / elapsed;
 
@@ -99,6 +110,8 @@ int main(int argc, char **argv) {
     runCase("3D positioned", bank, assets, "dc_3d", 256, true, 10.0);
     runCase("3D + lowpass + 2 parameters", bank, assets, "occluded", 64, false, 10.0);
     runCase("3D + lowpass + 2 parameters", bank, assets, "occluded", 256, false, 10.0);
+
+    runCase("3D + hall + EQ/comp on 4 buses", bank, assets, "dc_3d", 64, true, 10.0, true);
 
     std::printf("\n");
     return 0;

@@ -109,6 +109,10 @@ Command startCommand(aul_system *sys, int eventId, const EventDef &def) {
     cmd.type = aul::CMD_START;
     cmd.a = eventId;
     cmd.b = def.samples[aul::nextRandom(sys->rngState) % def.samples.size()];
+    if (def.stream) {
+        if (!sys->offline) sys->streams.startWorker();
+        cmd.stream = sys->streams.open(sys->streamSources[(size_t)cmd.b], def.loop, sys->sampleRate);
+    }
     float volume = def.volume * (1.0f + def.volumeRandom * aul::randomBipolar(sys->rngState));
     float pitch  = def.pitch  * (1.0f + def.pitchRandom  * aul::randomBipolar(sys->rngState));
     cmd.f0 = volume < 0.0f ? 0.0f : volume;
@@ -136,6 +140,11 @@ aul_instance startEvent(aul_system *sys, const char *eventName, bool spatial,
     if (generation == 0) generation = 1;
 
     Command cmd = startCommand(sys, eventId, def);
+    if (def.stream && cmd.stream < 0) { /* every stream slot busy, or a bad file */
+        if (!sys->shared[slot].active.load(std::memory_order_relaxed)) sys->freeList.push_back(slot);
+        sys->statDropped.fetch_add(1, std::memory_order_relaxed);
+        return AUL_INVALID_INSTANCE;
+    }
     cmd.slot = slot;
     cmd.generation = generation;
     /* unknown bus name: documented fallback is the event's own bus */
@@ -154,6 +163,7 @@ aul_instance startEvent(aul_system *sys, const char *eventName, bool spatial,
     shared.active.store(1, std::memory_order_release);
 
     if (!post(sys, cmd)) {
+        sys->streams.release(cmd.stream);
         releaseSlot(sys, slot);
         return AUL_INVALID_INSTANCE;
     }

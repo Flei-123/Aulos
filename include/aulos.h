@@ -163,6 +163,25 @@ AUL_API int aul_ensure_bus(aul_system *sys, const char *bus_name, const char *pa
  * (smoothed) volume. Useful for meters and tests. */
 AUL_API float aul_bus_effective_volume(aul_system *sys, const char *bus_name);
 
+/* ---- effects ----------------------------------------------------------- */
+
+/* Replaces the effect chain of a bus. effects_json is an array such as
+ *   [{"type":"eq","bands":[{"type":"highpass","freq":40}]},
+ *    {"type":"compressor","threshold":-20,"ratio":4,"sidechain":"voice"},
+ *    {"type":"reverb","decay":2.8,"mix":1}]
+ * Types: eq, compressor, delay, saturation, reverb, convolution. Banks can
+ * declare the same under a bus as "effects". "[]" removes the chain. */
+AUL_API aul_result aul_set_bus_effects(aul_system *sys, const char *bus_name, const char *effects_json);
+
+/* Adds (or changes) a post fader send; level 0 keeps the route but is silent.
+ * In a bank: "sends": [{"to": "hall", "level": 0.3}] under the sending bus. */
+AUL_API aul_result aul_set_bus_send(aul_system *sys, const char *bus_name,
+                                    const char *target_bus, float level);
+
+/* Changes one number of one effect while it runs. */
+AUL_API aul_result aul_set_bus_effect_param(aul_system *sys, const char *bus_name, int effect_index,
+                                            const char *param, float value);
+
 /* ---- introspection ----------------------------------------------------- */
 
 AUL_API void aul_get_stats(aul_system *sys, aul_stats *out_stats);
@@ -180,6 +199,7 @@ typedef struct aul_health {
     uint64_t dropouts;          /* callbacks that arrived audibly late       */
     uint64_t non_finite_blocks; /* blocks silenced because of NaN or Inf     */
     uint64_t restarts;
+    uint64_t stream_underruns;  /* frames a stream could not deliver in time */
 } aul_health;
 
 AUL_API void aul_get_health(aul_system *sys, aul_health *out_health);
