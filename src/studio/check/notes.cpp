@@ -9,13 +9,28 @@
 
 namespace aul::studio {
 
+namespace {
+
+constexpr size_t kSpectrum = 8192;
+
+/* Hann windowed spectrum of the mono sum, from frame `at` */
+void spectrum(const Clip &clip, size_t at, Fft &fft, std::vector<std::complex<float>> &work) {
+    for (size_t i = 0; i < kSpectrum; ++i) {
+        const float window = 0.5f - 0.5f * std::cos(2 * kPi * (float)i / kSpectrum);
+        const bool inside = at + i < clip.frames();
+        work[i] = inside ? window * 0.5f * (clip.data[(at + i) * 2] + clip.data[(at + i) * 2 + 1]) : 0.0f;
+    }
+    fft.transform(work.data(), false);
+}
+
+} // namespace
+
 double scoreAgreement(const Clip &mix, const Score &score) {
-    constexpr size_t kWindow = 8192;
-    Fft fft(kWindow);
-    std::vector<std::complex<float>> work(kWindow);
+    Fft fft(kSpectrum);
+    std::vector<std::complex<float>> work(kSpectrum);
     double inScore = 0, total = 0;
-    for (size_t at = 0; at + kWindow < mix.frames(); at += kWindow) {
-        const double time = (double)(at + kWindow / 2) / kRate;
+    for (size_t at = 0; at + kSpectrum < mix.frames(); at += kSpectrum) {
+        const double time = (double)(at + kSpectrum / 2) / kRate;
         bool sounding[12] = {};
         int classes = 0;
         for (const Track &t : score.tracks)
@@ -26,13 +41,9 @@ double scoreAgreement(const Clip &mix, const Score &score) {
                 sounding[n.midi % 12] = true;
             }
         if (!classes) continue;
-        for (size_t i = 0; i < kWindow; ++i) {
-            const float window = 0.5f - 0.5f * std::cos(2 * kPi * (float)i / kWindow);
-            work[i] = window * 0.5f * (mix.data[(at + i) * 2] + mix.data[(at + i) * 2 + 1]);
-        }
-        fft.transform(work.data(), false);
-        for (size_t k = 1; k < kWindow / 2; ++k) {
-            const float hz = (float)k * kRate / kWindow;
+        spectrum(mix, at, fft, work);
+        for (size_t k = 1; k < kSpectrum / 2; ++k) {
+            const float hz = (float)k * kRate / kSpectrum;
             if (hz < 110 || hz > 2000) continue;
             const double power = std::norm(work[k]);
             total += power;
@@ -44,8 +55,57 @@ double scoreAgreement(const Clip &mix, const Score &score) {
 
 namespace {
 
-/* seconds after a note starts: the attack is skipped, then about 170 ms */
-constexpr double kReadFrom = 0.08, kReadTo = 0.26;
+/* One reading covers about 120 ms. It is taken from the middle of a note, where
+ * slow attacks are over and the release of the note before has died away; a short
+ * note is read right after its attack. */
+constexpr double kReading = 0.13, kEarliest = 0.08, kLatest = 1.5, kGlideStep = 0.15;
+
+constexpr double kRing = 2.0; /* plucked and struck notes ring on this long */
+
+/* cents from hz to the note, folded into one octave: doubling is not a wrong note */
+double offCents(float hz, float midi) {
+    double off = std::fmod((midiFromHz(hz) - midi) * 100.0, 1200.0);
+    if (off > 600) off -= 1200;
+    if (off < -600) off += 1200;
+    return off;
+}
+
+bool onPitch(float hz, float midi) { return std::fabs(offCents(hz, midi)) <= 60; }
+
+/* The window is shared with no other written note. The neighbours of a legato
+ * line only touch it, and count as alone. */
+bool alone(const Score &score, const Track &track, const Note &n, double at) {
+    return std::none_of(track.notes.begin(), track.notes.end(), [&](const Note &m) {
+        return &m != &n && score.seconds(m.beat) < at + kReading && score.seconds(m.beat + m.beats) > at;
+    });
+}
+
+/* a pitch that moves (riser, bend) is no note that could be wrong */
+bool glides(const Clip &stem, double at, float hz) {
+    const Pitch later = detectPitch(stem, (size_t)((at + kGlideStep) * kRate));
+    return later.hz > 0 && !onPitch(later.hz, midiFromHz(hz));
+}
+
+/* Ringing notes (harp, bell, hall) add up to a pitch nobody played. Then the
+ * question is whether the written fundamental is clearly there. */
+bool ringsUnder(const Clip &stem, const Score &score, const Track &track, const Note &n, double at) {
+    const double start = score.seconds(n.beat);
+    const bool earlier = std::any_of(track.notes.begin(), track.notes.end(), [&](const Note &m) {
+        return m.beat < n.beat && score.seconds(m.beat + m.beats) > start - kRing;
+    });
+    if (!earlier) return false;
+    Fft fft(kSpectrum);
+    std::vector<std::complex<float>> work(kSpectrum);
+    spectrum(stem, (size_t)(at * kRate), fft, work);
+    double strongest = 0, written = 0;
+    for (size_t k = 1; k < kSpectrum / 2; ++k) {
+        const double power = std::norm(work[k]);
+        strongest = std::max(strongest, power);
+        if (std::fabs((midiFromHz((float)k * kRate / kSpectrum) - (float)n.midi) * 100) <= 50)
+            written = std::max(written, power);
+    }
+    return written > 0.25 * strongest;
+}
 
 } // namespace
 
@@ -55,20 +115,15 @@ void findWrongNotes(const Clip &stem, const Score &score, const Track &track, st
         if (!n.drum.empty()) continue;
         const double from = score.seconds(n.beat), to = score.seconds(n.beat + n.beats * n.length);
         if (to - from < 0.3) continue;
-        /* YIN knows one voice: no other note may be written inside the window it
-         * reads. The neighbours of a legato line only touch it, and count as alone. */
-        const bool alone = std::none_of(track.notes.begin(), track.notes.end(), [&](const Note &m) {
-            return &m != &n && score.seconds(m.beat) < from + kReadTo &&
-                   score.seconds(m.beat + m.beats) > from + kReadFrom;
-        });
-        if (!alone) continue;
-        const Pitch p = detectPitch(stem, (size_t)((from + kReadFrom) * kRate));
+        const double at = from + std::clamp((to - from - kReading) * 0.5, kEarliest, kLatest);
+        if (!alone(score, track, n, at)) continue; /* YIN knows one voice */
+        const Pitch p = detectPitch(stem, (size_t)(at * kRate));
         if (p.hz <= 0 || p.confidence < 0.8f) continue;
+        if (at + kGlideStep + kReading < to && glides(stem, at, p.hz)) continue;
+        const bool wrong = !onPitch(p.hz, (float)n.midi);
+        if (wrong && ringsUnder(stem, score, track, n, at)) continue;
         ++checked;
-        double cents = std::fmod((midiFromHz(p.hz) - (float)n.midi) * 100.0, 1200.0);
-        if (cents > 600) cents -= 1200;
-        if (cents < -600) cents += 1200; /* octave doubling is not a wrong note */
-        if (std::fabs(cents) > 60) out.push_back({track.name, from, cents, n.midi});
+        if (wrong) out.push_back({track.name, from, offCents(p.hz, (float)n.midi), n.midi});
     }
 }
 

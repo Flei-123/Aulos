@@ -64,6 +64,13 @@ static void testAgainstScore(const std::string &dir) {
     near("the written notes raise no complaint", wrongNotes(good), 0, 0);
     near("a note that differs from the score is reported", wrongNotes(bad), 1, 0);
     near("every note was checked", fixture::number(good, "notes_checked"), 4, 0);
+    /* slow attacks and long releases of a legato line are not wrong notes */
+    writeText(dir + "/pad.score", "tempo 60\ninst lead = synth:warm_pad\nsection a 4\n lead: a3:2 e4 | c4 g4 | f3 b3 | d4 a3\n");
+    fixture::run("music.build", "{\"score\":\"" + dir + "/pad.score\",\"library\":\"\",\"out\":\"" + dir +
+                                    "/pad.wav\",\"stems\":\"" + dir + "/padstems\"}");
+    const auljson::Value pad = fixture::run("sound.check", "{\"file\":\"" + dir + "/pad.wav\",\"stems\":\"" + dir +
+                                                               "/padstems\",\"score\":\"" + dir + "/pad.score\"}");
+    near("a legato pad raises no complaint", wrongNotes(pad), 0, 0);
     std::string png;
     check("sound picture is a png", readText(dir + "/p.png", png) && png.rfind("\x89PNG", 0) == 0 && png.size() > 1000);
     check("unreadable file is an error, not a crash",

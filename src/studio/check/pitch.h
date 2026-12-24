@@ -15,7 +15,7 @@ struct Pitch {
     float confidence = 0.0f; /* 0..1 */
 };
 
-/* looks at about 170 ms of the mono sum starting at `from` */
+/* looks at about 120 ms of the mono sum starting at `from` */
 Pitch detectPitch(const Clip &clip, size_t from);
 
 inline float midiFromHz(float hz) { return 69.0f + 12.0f * std::log2(hz / 440.0f); }
