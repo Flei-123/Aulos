@@ -8,6 +8,7 @@
 #include "studio/sampler/sampler.h"
 #include "studio/score/build.h"
 #include "studio/score/orchestra.h"
+#include "studio/sfx/sound.h"
 
 #include <cstdlib>
 #include <cstring>
@@ -74,6 +75,44 @@ bool musicInstruments(const Params &p, std::string &data, std::string &error) {
     return true;
 }
 
+bool soundTemplates(const Params &p, std::string &data, std::string &error) {
+    const std::string name = p.str("template");
+    if (name.empty()) {
+        data = "{\"templates\":[";
+        const std::vector<std::string> names = templateNames();
+        for (size_t i = 0; i < names.size(); ++i) data += (i ? "," : "") + quote(names[i]);
+        data += "]}";
+        return true;
+    }
+    TemplateParams t{p.num("size", 1), p.num("tone", 0.5f), p.num("length", 0), p.num("rpm", 2000),
+                     p.str("surface", "stone")};
+    data = templateRecipe(name, t);
+    if (!data.empty()) return true;
+    error = "unknown template or surface";
+    return false;
+}
+
+bool soundBuild(const Params &p, std::string &data, std::string &error) {
+    SoundRequest r;
+    r.name = p.str("name");
+    r.bankPath = p.str("bank");
+    r.outDir = p.str("dir");
+    r.seed = (unsigned)p.num("seed", 1);
+    r.variations = (int)p.num("variations", 1);
+    const std::string file = p.str("recipe_file");
+    r.baseDir = p.str("base", file.empty() ? "." : parentOf(file));
+    const auljson::Value *inlined = p.v.find("recipe");
+    if (inlined && inlined->isObject()) r.recipe = dump(*inlined);
+    else if (!file.empty() && !readText(file, r.recipe)) { error = "cannot read " + file; return false; }
+    if (r.recipe.empty()) {
+        std::string recipe;
+        if (!soundTemplates(p, recipe, error)) return false;
+        if (p.str("template").empty()) { error = "need \"recipe\", \"recipe_file\" or \"template\""; return false; }
+        r.recipe = recipe;
+    }
+    return buildSound(r, data, error);
+}
+
 bool soundCheck(const Params &p, std::string &data, std::string &error) {
     CheckRequest r;
     r.file = p.str("file");
@@ -99,6 +138,8 @@ const Command kCommands[] = {
     {"music.build", musicBuild, "score|text, out, stems?, library?"},
     {"music.instruments", musicInstruments, "library?"},
     {"music.library", musicLibrary, "library?: measure the recordings and write the instruments"},
+    {"sound.build", soundBuild, "name, template|recipe|recipe_file, bank?|dir, seed?, variations?, size?, tone?, length?, rpm?, surface?"},
+    {"sound.templates", soundTemplates, "template?: print its recipe (size? tone? length? rpm? surface?)"},
     {"sound.check", soundCheck, "file, score?, stems?, picture?, profile?"},
 };
 
