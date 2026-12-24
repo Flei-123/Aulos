@@ -20,9 +20,11 @@ bool FileSource::readAll(const std::string &path, std::vector<uint8_t> &out) con
     }
     FILE *file = std::fopen(path.c_str(), "rb");
     if (!file) return false;
-    uint8_t chunk[65536];
+    /* on the heap: the whole stack of a WebAssembly build is 64 KB */
+    std::vector<uint8_t> chunk(64 * 1024);
     size_t got;
-    while ((got = std::fread(chunk, 1, sizeof chunk, file)) > 0) out.insert(out.end(), chunk, chunk + got);
+    while ((got = std::fread(chunk.data(), 1, chunk.size(), file)) > 0)
+        out.insert(out.end(), chunk.begin(), chunk.begin() + (ptrdiff_t)got);
     std::fclose(file);
     return true;
 }
