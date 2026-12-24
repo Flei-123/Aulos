@@ -2,6 +2,8 @@
 // The command table behind aul_studio_run.
 #include "aulos_studio.h"
 
+#include "studio/check/check.h"
+#include "studio/check/reference.h"
 #include "studio/json_out.h"
 #include "studio/sampler/sampler.h"
 #include "studio/score/build.h"
@@ -72,6 +74,21 @@ bool musicInstruments(const Params &p, std::string &data, std::string &error) {
     return true;
 }
 
+bool soundCheck(const Params &p, std::string &data, std::string &error) {
+    CheckRequest r;
+    r.file = p.str("file");
+    r.stemsDir = p.str("stems");
+    r.picture = p.str("picture");
+    r.profile = p.str("profile", "orchestral");
+    std::string base;
+    if ((!p.str("score").empty() || !p.str("text").empty()) && !scoreText(p, r.score, base, error)) return false;
+    if (r.profile != "none" && !findProfile(r.profile) && !p.str("profile").empty()) {
+        error = "unknown profile \"" + r.profile + "\"";
+        return false;
+    }
+    return checkSound(r, data, error);
+}
+
 struct Command {
     const char *name;
     bool (*run)(const Params &, std::string &, std::string &);
@@ -82,6 +99,7 @@ const Command kCommands[] = {
     {"music.build", musicBuild, "score|text, out, stems?, library?"},
     {"music.instruments", musicInstruments, "library?"},
     {"music.library", musicLibrary, "library?: measure the recordings and write the instruments"},
+    {"sound.check", soundCheck, "file, score?, stems?, picture?, profile?"},
 };
 
 std::string run(const std::string &command, const std::string &json) {

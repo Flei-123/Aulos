@@ -91,7 +91,7 @@ if(AULOS_BUILD_TESTS)
                      ${CMAKE_CURRENT_SOURCE_DIR}/examples/test_bank.json
                      ${CMAKE_CURRENT_SOURCE_DIR}/assets)
 
-    foreach(name health fx stream studio_music)
+    foreach(name health fx stream studio_music studio_check)
         add_executable(test_${name} tests/test_${name}.cpp)
         target_include_directories(test_${name} PRIVATE src extern)
         target_link_libraries(test_${name} PRIVATE aulos)

@@ -131,7 +131,12 @@ It cannot judge taste. A clean report means: nothing measurably broken.
 
 ## Reference balance
 
-See `src/studio/check/reference.cpp`: profile `orchestral` holds the median band
-shares of public domain orchestra recordings (Musopen collection, archive.org
-item `MusopenCollectionAsFlac`, Public Domain Mark), two 60 s excerpts each,
-measured with this meter. `"profile":"none"` turns the comparison off.
+Profile `orchestral` (`src/studio/check/reference.cpp`) comes from public domain
+orchestra recordings (Musopen collection, archive.org item
+`MusopenCollectionAsFlac`, Public Domain Mark): 8 works, two 60 s excerpts each,
+measured with this meter. The report gives the difference to their median; a
+band is a finding only outside the second lowest .. second highest excerpt.
+Measured on the same excerpts: -33 .. -15 LUFS integrated, far quieter than game
+or trailer music, so loudness is judged against the score's target, not these.
+There is no measured profile for trailer or electronic music: expect more sub
+and air there. `"profile":"none"` turns the comparison off.
