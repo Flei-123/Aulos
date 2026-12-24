@@ -257,6 +257,9 @@ struct aul_system {
     uint32_t sampleRate = 48000;
     uint32_t maxVoices  = 64;
     std::string assetRoot;
+    aul_read_fn    readFn = nullptr;      /* host archive, see aul_set_reader */
+    aul_release_fn releaseFn = nullptr;
+    void          *readUser = nullptr;
     std::string lastError = "no error";
 
     /* bank */
@@ -293,6 +296,7 @@ struct aul_system {
     std::atomic<uint64_t> statDropped{0};
     std::atomic<uint64_t> statCmdDropped{0};
     std::atomic<uint32_t> statActive{0};
+    float                 limGain = 1.0f;   /* master limiter state, audio thread only */
     std::atomic<float>    statPeakL{0};
     std::atomic<float>    statPeakR{0};
 
@@ -363,10 +367,28 @@ int loadSample(aul_system *sys, const std::string &relativePath) {
 
     ma_decoder_config cfg = ma_decoder_config_init(ma_format_f32, 0, sys->sampleRate);
     ma_decoder decoder;
-    if (ma_decoder_init_file(full.c_str(), &cfg, &decoder) != MA_SUCCESS) {
+    /* The bytes stay alive until ma_decoder_uninit: miniaudio decodes out of
+     * the buffer it was handed, it does not copy it. */
+    void  *archived = nullptr;
+    size_t archivedLen = 0;
+    if (sys->readFn) {
+        if (!sys->readFn(full.c_str(), &archived, &archivedLen, sys->readUser) || !archived) {
+            sys->lastError = "cannot read sample: " + full;
+            return -1;
+        }
+        if (ma_decoder_init_memory(archived, archivedLen, &cfg, &decoder) != MA_SUCCESS) {
+            if (sys->releaseFn) sys->releaseFn(archived, sys->readUser);
+            sys->lastError = "cannot decode sample: " + full;
+            return -1;
+        }
+    } else if (ma_decoder_init_file(full.c_str(), &cfg, &decoder) != MA_SUCCESS) {
         sys->lastError = "cannot decode sample: " + full;
         return -1;
     }
+    struct ArchivedGuard {
+        aul_system *s; void *p;
+        ~ArchivedGuard() { if (p && s->releaseFn) s->releaseFn(p, s->readUser); }
+    } archivedGuard{ sys, archived };
 
     Sample sample;
     sample.channels = decoder.outputChannels;
@@ -722,6 +744,27 @@ static void aulRenderBlock(aul_system *sys, float *out, uint32_t frames) {
         bus.currentVolume = target;
     }
 
+    /* Master limiter: a game mixes an unknown number of voices, so the sum can
+     * exceed full scale on a loud moment. Hard clipping sounds like a crack;
+     * this rides the gain down instead (fast attack ~1 ms, slow release
+     * ~250 ms) and only touches the signal above the ceiling. */
+    {
+        const float ceiling = 0.97f;
+        const float atk = 1.0f - std::exp(-1.0f / (0.001f * (float)sys->sampleRate));
+        const float rel = 1.0f - std::exp(-1.0f / (0.250f * (float)sys->sampleRate));
+        float g = sys->limGain;
+        for (uint32_t n = 0; n < frames; ++n) {
+            float pk = std::max(std::fabs(out[n * 2 + 0]), std::fabs(out[n * 2 + 1]));
+            float want = (pk > ceiling) ? (ceiling / pk) : 1.0f;
+            g += (want < g ? atk : rel) * (want - g);
+            if (g > 1.0f) g = 1.0f;
+            if (g < 0.0f) g = 0.0f;
+            out[n * 2 + 0] *= g;
+            out[n * 2 + 1] *= g;
+        }
+        sys->limGain = g;
+    }
+
     float peakL = 0.0f, peakR = 0.0f;
     for (uint32_t n = 0; n < frames; ++n) {
         peakL = std::max(peakL, std::fabs(out[n * 2 + 0]));
@@ -826,6 +869,12 @@ extern "C" void aul_destroy(aul_system *sys) {
     delete sys;
 }
 
+extern "C" void aul_set_reader(aul_system *sys, aul_read_fn read,
+                               aul_release_fn release, void *user) {
+    if (!sys) return;
+    sys->readFn = read; sys->releaseFn = release; sys->readUser = user;
+}
+
 extern "C" const char *aul_last_error(aul_system *sys) {
     return sys ? sys->lastError.c_str() : "system is null";
 }
@@ -836,16 +885,26 @@ static aul_result aulLoadBankImpl(aul_system *sys, const char *path) {
     aulProcessCommands(sys);
     aul_update(sys);
 
-    FILE *file = std::fopen(path, "rb");
-    if (!file) {
-        sys->lastError = std::string("cannot open bank: ") + path;
-        return AUL_ERR_FILE;
-    }
     std::string text;
-    char chunk[4096];
-    size_t read;
-    while ((read = std::fread(chunk, 1, sizeof chunk, file)) > 0) text.append(chunk, read);
-    std::fclose(file);
+    if (sys->readFn) {
+        void *bytes = nullptr; size_t len = 0;
+        if (!sys->readFn(path, &bytes, &len, sys->readUser) || !bytes) {
+            sys->lastError = std::string("cannot open bank: ") + path;
+            return AUL_ERR_FILE;
+        }
+        text.assign((const char *)bytes, len);
+        if (sys->releaseFn) sys->releaseFn(bytes, sys->readUser);
+    } else {
+        FILE *file = std::fopen(path, "rb");
+        if (!file) {
+            sys->lastError = std::string("cannot open bank: ") + path;
+            return AUL_ERR_FILE;
+        }
+        char chunk[4096];
+        size_t read;
+        while ((read = std::fread(chunk, 1, sizeof chunk, file)) > 0) text.append(chunk, read);
+        std::fclose(file);
+    }
 
     auljson::Value root;
     std::string error;

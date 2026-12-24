@@ -80,6 +80,19 @@ typedef struct aul_stats {
 
 /* ---- lifetime ---------------------------------------------------------- */
 
+/* Reading a bank from somewhere that is not the file system.
+ *
+ * A shipped game is one executable with its assets appended, so "assets/audio/
+ * bank.json" is not a path any longer - it is an entry in an archive. Aulos
+ * does not want to know what an archive is, so the host hands it one function:
+ * give me the bytes of this path. Return 1 and fill out and len on success, 0 on
+ * failure. Aulos calls `release` with the same pointer when it is done. Set it
+ * to null to go back to fopen/ma_decoder_init_file. */
+typedef int  (*aul_read_fn)(const char *path, void **out, size_t *len, void *user);
+typedef void (*aul_release_fn)(void *bytes, void *user);
+AUL_API void aul_set_reader(aul_system *system, aul_read_fn read,
+                            aul_release_fn release, void *user);
+
 AUL_API aul_result aul_create(const aul_config *config, aul_system **out_system);
 AUL_API void       aul_destroy(aul_system *sys);
 
