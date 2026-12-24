@@ -29,26 +29,27 @@ if not defined VCVARS (
 
 call "%VCVARS%" >nul
 if errorlevel 1 (echo [ERR] vcvars64 failed & exit /b 1)
-if not exist build mkdir build
+if not exist build\obj mkdir build\obj
 
-echo [1/5] miniaudio
-cl /nologo /c /O2 /W3 /I extern src\miniaudio_impl.c /Fobuild\miniaudio_impl.obj >build\_cl1.log 2>&1
+echo [1/4] library sources
+rem every .cpp under src belongs to the library, same rule as build.sh
+if exist build\sources.rsp del build\sources.rsp
+for /r src %%f in (*.cpp) do echo "%%f">>build\sources.rsp
+cl /nologo /c /O2 /W3 /I extern src\core\miniaudio_impl.c /Fobuild\obj\ >build\_cl1.log 2>&1
 if errorlevel 1 (echo [ERR] miniaudio & type build\_cl1.log & exit /b 1)
-
-echo [2/5] aulos
-cl /nologo /c /O2 /W4 /EHsc /std:c++17 /I include /I extern src\aulos.cpp /Fobuild\aulos.obj >build\_cl2.log 2>&1
+cl /nologo /c /O2 /W4 /EHsc /std:c++17 /DAULOS_BUILD_SHARED /I include /I src /I extern @build\sources.rsp /Fobuild\obj\ >build\_cl2.log 2>&1
 if errorlevel 1 (echo [ERR] aulos & type build\_cl2.log & exit /b 1)
 
-echo [3/5] tests
-cl /nologo /O2 /EHsc /std:c++17 /I include /I extern tests\test_aulos.cpp build\aulos.obj build\miniaudio_impl.obj /Fobuild\ /Febuild\test_aulos.exe >build\_cl3.log 2>&1
+echo [2/4] tests
+cl /nologo /O2 /EHsc /std:c++17 /I include /I src /I extern tests\test_aulos.cpp build\obj\*.obj /Fobuild\ /Febuild\test_aulos.exe >build\_cl3.log 2>&1
 if errorlevel 1 (echo [ERR] tests & type build\_cl3.log & exit /b 1)
 
-echo [4/5] benchmark
-cl /nologo /O2 /EHsc /std:c++17 /I include /I extern tests\bench_aulos.cpp build\aulos.obj build\miniaudio_impl.obj /Fobuild\ /Febuild\bench_aulos.exe >build\_cl4.log 2>&1
+echo [3/4] benchmark
+cl /nologo /O2 /EHsc /std:c++17 /I include /I src /I extern tests\bench_aulos.cpp build\obj\*.obj /Fobuild\ /Febuild\bench_aulos.exe >build\_cl4.log 2>&1
 if errorlevel 1 (echo [ERR] bench & type build\_cl4.log & exit /b 1)
 
-echo [5/5] aulos.dll
-cl /nologo /LD /O2 /EHsc /std:c++17 /DAULOS_BUILD_SHARED /I include /I extern src\aulos.cpp src\miniaudio_impl.c /Fobuild\ /Febuild\aulos.dll >build\_cl5.log 2>&1
+echo [4/4] aulos.dll
+cl /nologo /LD build\obj\*.obj /Febuild\aulos.dll >build\_cl5.log 2>&1
 if errorlevel 1 (echo [ERR] dll & type build\_cl5.log & exit /b 1)
 
 echo.

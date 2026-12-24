@@ -260,8 +260,10 @@ many `Play()` calls gameplay happens to make.
 
 ```
 include/aulos.h        the entire public C API
-src/aulos.cpp          the runtime: mixer, voices, buses, commands, bank loader
-src/aul_json.h         a small JSON parser that tolerates comments
+src/                   one folder per job, each with a short README:
+                       runtime, bank, fx, stream, core, and studio (offline
+                       instruments, score, sound recipes, measurements)
+include/aulos_studio.h the studio entry point (docs/STUDIO.md)
 tests/test_aulos.cpp   46 measured assertions
 tests/bench_aulos.cpp  cost per voice
 tools/aulos_demo.cpp   offline scene renderer (full / car / doppler / rpm / ...)

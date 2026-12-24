@@ -25,7 +25,7 @@ EXPORTS='["_aulw_create","_aulw_set_listener","_aulw_play_3d","_aulw_set_positio
 RUNTIME='["FS","UTF8ToString","stringToNewUTF8","HEAPF32","HEAPF64","HEAPU8"]'
 
 emcc \
-  $(find "$ROOT/src" -name '*.cpp' | sort) \
+  $(find "$ROOT/src" -path "$ROOT/src/studio" -prune -o -name '*.cpp' -print | sort) \
   "$ROOT/src/core/miniaudio_impl.c" \
   "$ROOT/bindings/web/aulos_web.c" \
   -I"$ROOT/include" -I"$ROOT/src" -I"$ROOT/extern" \
