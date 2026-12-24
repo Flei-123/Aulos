@@ -1,0 +1,58 @@
+// SPDX-License-Identifier: MPL-2.0
+#ifndef AUL_RUNTIME_VOICE_H
+#define AUL_RUNTIME_VOICE_H
+
+#include "bank/bank_types.h"
+#include "core/math.h"
+
+#include <atomic>
+#include <cstdint>
+
+namespace aul {
+
+/* Written by game threads only, read by both. */
+struct VoiceShared {
+    std::atomic<uint32_t> generation{1};
+    std::atomic<uint8_t>  active{0};
+    std::atomic<uint32_t> eventPlusOne{0};
+    std::atomic<uint32_t> priority{0};
+    std::atomic<uint64_t> sequence{0};
+};
+
+/* Owned by the audio thread. */
+struct Voice {
+    bool     playing    = false;
+    uint32_t generation = 0;
+    int      eventId    = -1;
+    int      sampleId   = -1;
+    int      bus        = 0;
+
+    double   cursor     = 0.0;
+    float    basePitch  = 1.0f;
+    float    baseVolume = 1.0f;
+    float    userVolume = 1.0f;
+    float    userPitch  = 1.0f;
+    bool     loop       = false;
+    bool     spatial    = false;
+
+    Vec3     position;
+    Vec3     velocity;
+
+    float    paramValues[kMaxParams] = {0};
+
+    float    fade      = 1.0f;
+    float    fadeDelta = 0.0f;   /* per frame */
+    bool     stopping  = false;
+
+    float    gainL = 0.0f, gainR = 0.0f;
+    bool     gainPrimed = false;
+
+    /* two cascaded one pole sections -> 12 dB/oct, which is what makes
+     * occlusion sound like a wall instead of a blanket */
+    float    lpStateL = 0.0f, lpStateR = 0.0f;
+    float    lpState2L = 0.0f, lpState2R = 0.0f;
+};
+
+} // namespace aul
+
+#endif

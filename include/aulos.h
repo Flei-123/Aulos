@@ -168,6 +168,26 @@ AUL_API float aul_bus_effective_volume(aul_system *sys, const char *bus_name);
 AUL_API void aul_get_stats(aul_system *sys, aul_stats *out_stats);
 AUL_API int  aul_event_exists(aul_system *sys, const char *event_name);
 
+/* ---- health ------------------------------------------------------------ */
+
+/* Silence looks the same whatever caused it; these numbers tell them apart. */
+typedef struct aul_health {
+    int      device_open;       /* 0 for offline systems                     */
+    int      device_running;    /* 0 when the backend stopped on its own     */
+    uint32_t sample_rate;
+    uint32_t period_frames;
+    uint64_t callbacks;         /* must keep growing while the device plays  */
+    uint64_t dropouts;          /* callbacks that arrived audibly late       */
+    uint64_t non_finite_blocks; /* blocks silenced because of NaN or Inf     */
+    uint64_t restarts;
+} aul_health;
+
+AUL_API void aul_get_health(aul_system *sys, aul_health *out_health);
+
+/* Closes and reopens the output device, e.g. after it was unplugged. Playing
+ * voices keep playing. Also opens a device on a system created without one. */
+AUL_API aul_result aul_restart_device(aul_system *sys);
+
 /* ---- rendering --------------------------------------------------------- */
 
 /* Renders interleaved stereo float32. Only call this directly when the

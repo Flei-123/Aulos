@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MPL-2.0
+// The runtime state behind aul_system*.
+#ifndef AUL_RUNTIME_SYSTEM_H
+#define AUL_RUNTIME_SYSTEM_H
+
+#include "aulos.h"
+
+#include "bank/bank_types.h"
+#include "bus.h"
+#include "core/files.h"
+#include "core/miniaudio_config.h"
+#include "limiter.h"
+#include "rings.h"
+#include "voice.h"
+
+#include <atomic>
+#include <chrono>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+struct aul_system {
+    uint32_t sampleRate = 48000;
+    uint32_t maxVoices  = 64;
+    std::string assetRoot;
+    aul::FileSource files;
+    std::string lastError = "no error";
+
+    /* bank */
+    std::vector<aul::Sample>   samples;
+    std::unordered_map<std::string, int> sampleIndex;
+    std::vector<aul::EventDef> events;
+    std::unordered_map<std::string, int> eventIndex;
+    aul::BusGraph mix;
+
+    /* voices */
+    std::unique_ptr<aul::VoiceShared[]> shared;
+    std::unique_ptr<aul::Voice[]>       voices;
+
+    /* allocation, game threads only */
+    std::mutex             allocMutex;
+    std::vector<uint32_t>  freeList;
+    uint64_t               sequenceCounter = 1;
+    uint32_t               rngState = 0x1234567u;
+
+    static constexpr size_t kRingSize = 4096;
+    aul::CommandRing        commands{kRingSize};
+    aul::Ring<aul::Reclaim> reclaims{kRingSize};
+
+    /* listener, written by game thread, read by audio thread */
+    std::atomic<float> lx{0}, ly{0}, lz{0};
+    std::atomic<float> fx{0}, fy{0}, fz{-1};
+    std::atomic<float> ux{0}, uy{1}, uz{0};
+    std::atomic<float> lvx{0}, lvy{0}, lvz{0};
+
+    /* stats */
+    std::atomic<uint64_t> statStarted{0};
+    std::atomic<uint64_t> statStolen{0};
+    std::atomic<uint64_t> statDropped{0};
+    std::atomic<uint64_t> statCmdDropped{0};
+    std::atomic<uint32_t> statActive{0};
+    std::atomic<float>    statPeakL{0};
+    std::atomic<float>    statPeakR{0};
+    aul::MasterLimiter    limiter; /* audio thread only */
+
+    /* device and health */
+#if !defined(AULOS_NO_DEVICE)
+    ma_device device{};
+#endif
+    bool deviceOpen = false;
+    std::atomic<uint64_t> callbacks{0};
+    std::atomic<uint64_t> dropouts{0};
+    std::atomic<uint64_t> nonFiniteBlocks{0};
+    std::atomic<uint64_t> restarts{0};
+    std::chrono::steady_clock::time_point lastCallback{}; /* audio thread only */
+};
+
+namespace aul {
+
+void processCommands(aul_system *sys);
+void renderVoices(aul_system *sys, uint32_t frames, uint32_t &activeCount);
+
+bool openDevice(aul_system *sys);
+void closeDevice(aul_system *sys);
+
+/* Parks the audio thread for as long as it lives, so tables it reads can be
+ * rewritten. A no-op for offline systems. */
+class AudioPause {
+public:
+    explicit AudioPause(aul_system *sys);
+    ~AudioPause();
+    AudioPause(const AudioPause &) = delete;
+    AudioPause &operator=(const AudioPause &) = delete;
+
+private:
+    aul_system *sys_;
+};
+
+} // namespace aul
+
+#endif

@@ -18,7 +18,8 @@ option(AULOS_BUILD_EXAMPLES "Build the standalone C example"        ${AULOS_IS_T
 option(AULOS_SHARED         "Also build a shared library for C#/Unity and other FFI hosts" OFF)
 option(AULOS_INSTALL        "Generate install rules"                ${AULOS_IS_TOP_LEVEL})
 
-set(AULOS_SOURCES src/aulos.cpp src/miniaudio_impl.c)
+file(GLOB_RECURSE AULOS_SOURCES CONFIGURE_DEPENDS src/*.cpp)
+list(APPEND AULOS_SOURCES src/core/miniaudio_impl.c)
 
 # ---- static library (the normal way to embed Aulos) ----------------------
 add_library(aulos STATIC ${AULOS_SOURCES})
@@ -27,7 +28,7 @@ add_library(aulos::aulos ALIAS aulos)
 target_include_directories(aulos
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
             $<INSTALL_INTERFACE:include>
-    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/extern
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR}/extern
 )
 
 if(MSVC)
