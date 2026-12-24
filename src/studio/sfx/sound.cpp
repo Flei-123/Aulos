@@ -4,6 +4,7 @@
 
 #include "core/math.h"
 #include "fx/effect.h"
+#include "studio/bank_file.h"
 #include "studio/check/loudness.h"
 #include "studio/json_out.h"
 #include "studio/synth/patch.h"
@@ -78,24 +79,11 @@ bool render(const auljson::Value &recipe, const Patch &patch, unsigned seed, Cli
     return true;
 }
 
-void setMember(auljson::Value &object, const std::string &key, const auljson::Value &value) {
-    for (auto &member : object.object)
-        if (member.first == key) { member.second = value; return; }
-    object.object.push_back({key, value});
-}
 
-/* replaces the event of the same name, keeps everything else of the bank */
-bool updateBank(const std::string &path, const std::string &name, const std::vector<std::string> &files,
-                const auljson::Value &recipe, std::string &error) {
-    auljson::Value bank, event;
-    std::string text = "{\"buses\":[{\"name\":\"master\"},{\"name\":\"sfx\",\"parent\":\"master\"},"
-                       "{\"name\":\"music\",\"parent\":\"master\"},{\"name\":\"ui\",\"parent\":\"master\"}],"
-                       "\"events\":[]}";
-    readText(path, text);
-    if (!auljson::parse(text, bank, error) || !bank.isObject()) {
-        error = path + " is not a bank: " + error;
-        return false;
-    }
+/* the recipe's "event" keys override what the builder sets */
+auljson::Value bankEvent(const std::string &name, const std::vector<std::string> &files,
+                         const auljson::Value &recipe) {
+    auljson::Value event;
     event.type = auljson::Type::Object;
     setMember(event, "name", jsonString(name));
     setMember(event, "bus", jsonString(recipe.memberString("bus", "sfx")));
@@ -103,30 +91,10 @@ bool updateBank(const std::string &path, const std::string &name, const std::vec
     samples.type = auljson::Type::Array;
     for (const std::string &f : files) samples.array.push_back(jsonString(f));
     setMember(event, "samples", samples);
-    if (recipe.memberBool("loop", false)) {
-        auljson::Value yes;
-        yes.type = auljson::Type::Bool;
-        yes.boolean = true;
-        setMember(event, "loop", yes);
-    }
+    if (recipe.memberBool("loop", false)) setMember(event, "loop", jsonBool(true));
     if (const auljson::Value *extra = recipe.find("event"))
         for (const auto &member : extra->object) setMember(event, member.first, member.second);
-
-    auljson::Value events;
-    events.type = auljson::Type::Array;
-    if (const auljson::Value *old = bank.find("events"))
-        for (const auljson::Value &e : old->array)
-            if (e.memberString("name", "") != name) events.array.push_back(e);
-    events.array.push_back(event);
-    setMember(bank, "events", events);
-    if (writeText(path, dump(bank) + "\n")) return true;
-    error = "cannot write " + path;
-    return false;
-}
-
-bool safeName(const std::string &name) {
-    return !name.empty() && name.size() < 80 &&
-           std::all_of(name.begin(), name.end(), [](unsigned char c) { return std::isalnum(c) || c == '_' || c == '-'; });
+    return event;
 }
 
 } // namespace
@@ -157,7 +125,8 @@ bool buildSound(const SoundRequest &request, std::string &report, std::string &e
                    number((double)clip.frames() / kRate) + ",\"lufs\":" + number(loud.integrated) +
                    ",\"peak_db\":" + number(loud.samplePeakDb) + "}";
     }
-    if (!request.bankPath.empty() && !updateBank(request.bankPath, request.name, files, recipe, error)) return false;
+    if (!request.bankPath.empty() && !putBankEntry(request.bankPath, "events", bankEvent(request.name, files, recipe), error))
+        return false;
     report = "{\"event\":" + quote(request.name) + ",\"bank\":" + quote(request.bankPath) + ",\"files\":[" + entries + "]}";
     return true;
 }

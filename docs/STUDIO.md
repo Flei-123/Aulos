@@ -14,7 +14,7 @@ write the same bytes.
 
 | command | parameters |
 | --- | --- |
-| `music.build` | `score` (file) or `text`; `out` (wav); `stems` (folder); `library`; `base` |
+| `music.build` | `score` (file) or `text`; `out` (wav); `stems` (folder); `library`; `base`; `bank` with `set` |
 | `music.instruments` | `library`: what can play, with articulations and drum names |
 | `music.library` | `library`: measure downloaded recordings and write the instruments |
 | `sound.build` | `name`; `template` or `recipe` or `recipe_file`; `bank` or `dir`; `seed`, `variations`, `size`, `tone`, `length`, `rpm`, `surface` |
@@ -23,6 +23,22 @@ write the same bytes.
 | `help` | the list above |
 
 `library` defaults to `$AULOS_LIBRARY`, else `~/.cache/aulos/vsco2`.
+
+## Adaptive game music
+
+A score with a `loop` line and one tempo becomes layers of a game bank:
+
+```json
+{"score": "chase.score", "out": "chase.wav", "bank": "assets/audio/bank.json",
+ "set": {"name": "chase", "fade_beats": 2,
+   "layers": [{"tracks": ["pad"], "from": 0}, {"tracks": ["drums", "bass"], "from": 0.4},
+              {"tracks": ["brass"], "from": 0.75}],
+   "stingers": [{"name": "hit", "file": "hit.wav", "quantize": "beat"}]}}
+```
+
+A layer is audible while the intensity lies in `from` .. `to` (0..1). The
+runtime (`aul_music_*`) changes layers on bar lines only. Stinger files are
+relative to the bank, `quantize` is `now`, `beat` or `bar`.
 
 ## Recorded instruments
 

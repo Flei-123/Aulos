@@ -42,6 +42,19 @@ inline auljson::Value jsonString(const std::string &v) {
     return out;
 }
 
+inline auljson::Value jsonBool(bool v) {
+    auljson::Value out;
+    out.type = auljson::Type::Bool;
+    out.boolean = v;
+    return out;
+}
+
+inline void setMember(auljson::Value &object, const std::string &key, const auljson::Value &value) {
+    for (auto &member : object.object)
+        if (member.first == key) { member.second = value; return; }
+    object.object.push_back({key, value});
+}
+
 /* a parsed value back to text, used when a bank is rewritten */
 inline std::string dump(const auljson::Value &v) {
     switch (v.type) {

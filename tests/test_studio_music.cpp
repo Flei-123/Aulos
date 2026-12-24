@@ -2,6 +2,7 @@
 // Sampler, synth, score and music.build, all asserted on measured numbers.
 #include "studio_fixture.h"
 
+#include "aulos.h"
 #include "studio/check/loudness.h"
 #include "studio/check/pitch.h"
 #include "studio/sampler/sampler.h"
@@ -122,11 +123,40 @@ static void testBuild(const std::string &dir) {
                                     readClip(dir + "/stems/beat.wav", stem));
 }
 
+static void testGameSet(const std::string &dir) {
+    writeText(dir + "/l.score", "tempo 120\nloop\ninst pad = synth:warm_pad\ninst beat = synth:kick\n"
+                                "section a 2\n pad: a3:4 | e3:4\n beat: kick \"X...\" step=1/4\n");
+    const std::string head = "{\"score\":\"" + dir + "/l.score\",\"library\":\"\",\"out\":\"" + dir +
+                             "/loop.wav\",\"bank\":\"" + dir + "/bank.json\",\"set\":";
+    const auljson::Value built = fixture::run(
+        "music.build", head + "{\"name\":\"chase\",\"layers\":[{\"tracks\":[\"pad\"]},"
+                              "{\"tracks\":[\"beat\"],\"from\":0.5}]}}");
+    check("music.build writes a music set", built.memberBool("ok", false));
+    Clip loop, layer;
+    readClip(dir + "/loop.wav", loop);
+    readClip(dir + "/music/chase/layer1.wav", layer);
+    near("a looped layer is exactly two bars long, frames", (double)layer.frames(), 4.0 * kRate, 0);
+    near("so is the mix", (double)loop.frames(), 4.0 * kRate, 0);
+
+    aul_config config = {};
+    config.asset_root = dir.c_str();
+    aul_system *sys = nullptr;
+    aul_create(&config, &sys);
+    check("the runtime loads and starts the set",
+          aul_load_bank(sys, (dir + "/bank.json").c_str()) == AUL_OK && aul_music_start(sys, "chase", 1.0f) == AUL_OK,
+          aul_last_error(sys));
+    aul_destroy(sys);
+    check("an unknown track is refused",
+          !fixture::run("music.build", head + "{\"name\":\"x\",\"layers\":[{\"tracks\":[\"nope\"]}]}}")
+               .memberBool("ok", true));
+}
+
 int main() {
     fixture::Scratch scratch;
     testSampler(scratch.dir);
     testSynth();
     testParser();
     testBuild(scratch.dir);
+    testGameSet(scratch.dir);
     return harness::report();
 }

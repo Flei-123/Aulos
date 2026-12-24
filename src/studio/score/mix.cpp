@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Track chains, the shared hall, the master bus and the files.
 #include "build.h"
+#include "game_set.h"
 #include "perform.h"
 
 #include "core/math.h"
@@ -236,7 +237,14 @@ bool buildMusic(const MusicRequest &request, std::string &report, std::string &e
         }
         tracks.push_back(entry + "}");
     }
-    report = describe(score, mix, loud, tracks) + ",\"mix\":" + quote(request.outWav) + "}";
+    std::string gameSet;
+    if (!request.bankPath.empty()) {
+        auljson::Value spec;
+        if (!auljson::parse(request.set, spec, error) ||
+            !writeGameSet(score, stems, spec, request.bankPath, gameSet, error))
+            return false;
+    }
+    report = describe(score, mix, loud, tracks) + ",\"mix\":" + quote(request.outWav) + gameSet + "}";
     return true;
 }
 

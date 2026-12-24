@@ -57,6 +57,12 @@ bool musicBuild(const Params &p, std::string &data, std::string &error) {
     r.outWav = p.str("out");
     r.stemsDir = p.str("stems");
     r.libraryDir = libraryDir(p);
+    r.bankPath = p.str("bank");
+    if (const auljson::Value *set = p.v.find("set")) r.set = dump(*set);
+    if (!r.bankPath.empty() && r.set.empty()) {
+        error = "\"bank\" needs \"set\": {\"name\", \"layers\"}";
+        return false;
+    }
     if (r.outWav.empty() || !makeDirs(parentOf(r.outWav))) {
         error = "need \"out\": the wav file to write";
         return false;
@@ -135,7 +141,7 @@ struct Command {
 };
 
 const Command kCommands[] = {
-    {"music.build", musicBuild, "score|text, out, stems?, library?"},
+    {"music.build", musicBuild, "score|text, out, stems?, library?, bank? + set? (adaptive game music)"},
     {"music.instruments", musicInstruments, "library?"},
     {"music.library", musicLibrary, "library?: measure the recordings and write the instruments"},
     {"sound.build", soundBuild, "name, template|recipe|recipe_file, bank?|dir, seed?, variations?, size?, tone?, length?, rpm?, surface?"},
