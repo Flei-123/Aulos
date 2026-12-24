@@ -60,8 +60,6 @@ namespace {
  * note is read right after its attack. */
 constexpr double kReading = 0.13, kEarliest = 0.08, kLatest = 1.5, kGlideStep = 0.15;
 
-constexpr double kRing = 2.0; /* plucked and struck notes ring on this long */
-
 /* cents from hz to the note, folded into one octave: doubling is not a wrong note */
 double offCents(float hz, float midi) {
     double off = std::fmod((midiFromHz(hz) - midi) * 100.0, 1200.0);
@@ -86,14 +84,10 @@ bool glides(const Clip &stem, double at, float hz) {
     return later.hz > 0 && !onPitch(later.hz, midiFromHz(hz));
 }
 
-/* Ringing notes (harp, bell, hall) add up to a pitch nobody played. Then the
- * question is whether the written fundamental is clearly there. */
-bool ringsUnder(const Clip &stem, const Score &score, const Track &track, const Note &n, double at) {
-    const double start = score.seconds(n.beat);
-    const bool earlier = std::any_of(track.notes.begin(), track.notes.end(), [&](const Note &m) {
-        return m.beat < n.beat && score.seconds(m.beat + m.beats) > start - kRing;
-    });
-    if (!earlier) return false;
+/* YIN hears one voice. A loud overtone (oboe) or a note still ringing (harp,
+ * release of the one before) leads it astray, so the spectrum has the last word:
+ * is the written fundamental there, within 20 dB of the strongest peak? */
+bool fundamentalSounds(const Clip &stem, double at, float midi) {
     Fft fft(kSpectrum);
     std::vector<std::complex<float>> work(kSpectrum);
     spectrum(stem, (size_t)(at * kRate), fft, work);
@@ -101,10 +95,10 @@ bool ringsUnder(const Clip &stem, const Score &score, const Track &track, const 
     for (size_t k = 1; k < kSpectrum / 2; ++k) {
         const double power = std::norm(work[k]);
         strongest = std::max(strongest, power);
-        if (std::fabs((midiFromHz((float)k * kRate / kSpectrum) - (float)n.midi) * 100) <= 50)
+        if (std::fabs((midiFromHz((float)k * kRate / kSpectrum) - midi) * 100) <= 50)
             written = std::max(written, power);
     }
-    return written > 0.25 * strongest;
+    return written > 0.01 * strongest;
 }
 
 } // namespace
@@ -121,7 +115,7 @@ void findWrongNotes(const Clip &stem, const Score &score, const Track &track, st
         if (p.hz <= 0 || p.confidence < 0.8f) continue;
         if (at + kGlideStep + kReading < to && glides(stem, at, p.hz)) continue;
         const bool wrong = !onPitch(p.hz, (float)n.midi);
-        if (wrong && ringsUnder(stem, score, track, n, at)) continue;
+        if (wrong && fundamentalSounds(stem, at, (float)n.midi)) continue;
         ++checked;
         if (wrong) out.push_back({track.name, from, offCents(p.hz, (float)n.midi), n.midi});
     }
