@@ -187,6 +187,26 @@ AUL_API aul_result aul_set_bus_effect_param(aul_system *sys, const char *bus_nam
 AUL_API void aul_get_stats(aul_system *sys, aul_stats *out_stats);
 AUL_API int  aul_event_exists(aul_system *sys, const char *event_name);
 
+/* ---- adaptive music ---------------------------------------------------- */
+
+/* A bank's "music" entries: looping layers of one piece, each audible for a
+ * range of intensities (0..1). Changes take effect on the next bar line. */
+typedef struct aul_music_change {
+    uint32_t bar;       /* counted from the start, 0 based                  */
+    uint32_t layers;    /* bit i: layer i is audible from this bar on       */
+    float    intensity;
+    double   seconds;   /* music time of the bar line                       */
+} aul_music_change;
+
+AUL_API int        aul_music_exists(aul_system *sys, const char *name);
+AUL_API aul_result aul_music_start(aul_system *sys, const char *name, float intensity);
+AUL_API void       aul_music_set_intensity(aul_system *sys, float intensity);
+/* Plays a one shot of the running set on the next beat or bar. 0 = unknown. */
+AUL_API int        aul_music_stinger(aul_system *sys, const char *name);
+AUL_API void       aul_music_stop(aul_system *sys, float fade_seconds);
+/* Fetches the oldest unread change. Returns 0 when there is none. */
+AUL_API int        aul_music_poll(aul_system *sys, aul_music_change *out);
+
 /* ---- health ------------------------------------------------------------ */
 
 /* Silence looks the same whatever caused it; these numbers tell them apart. */

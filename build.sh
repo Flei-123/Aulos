@@ -39,7 +39,7 @@ rm -f "$OUT/libaulos.a"
 [ -n "${LIB_ONLY:-}" ] && { echo "built: $OUT/libaulos.a"; exit 0; }
 
 "$CXX" $CXXFLAGS -shared -DAULOS_BUILD_SHARED $OBJECTS -o "$OUT/libaulos.so" $LIBS
-for tool in tests/test_aulos tests/test_health tests/test_fx tests/test_stream tests/test_studio_music tests/test_studio_check tests/test_studio_sfx tests/bench_aulos tools/aulos_demo tools/aulos_studio; do
+for tool in tests/test_aulos tests/test_health tests/test_fx tests/test_stream tests/test_studio_music tests/test_studio_check tests/test_studio_sfx tests/test_music tests/bench_aulos tools/aulos_demo tools/aulos_studio; do
     "$CXX" $CXXFLAGS -Isrc $tool.cpp -o "$OUT/$(basename $tool)" "$OUT/libaulos.a" $LIBS
 done
 

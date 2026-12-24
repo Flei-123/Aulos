@@ -261,7 +261,7 @@ many `Play()` calls gameplay happens to make.
 ```
 include/aulos.h        the entire public C API
 src/                   one folder per job, each with a short README:
-                       runtime, bank, fx, stream, core, and studio (offline
+                       runtime, bank, fx, stream, music, core, and studio (offline
                        instruments, score, sound recipes, measurements)
 include/aulos_studio.h the studio entry point (docs/STUDIO.md)
 tests/test_aulos.cpp   46 measured assertions

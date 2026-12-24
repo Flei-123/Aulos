@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // JSON bank -> buses and events. Game thread, with the audio thread parked.
+#include "bank_files.h"
 #include "core/json.h"
 #include "runtime/bus_config.h"
 #include "runtime/system.h"
@@ -9,7 +10,7 @@
 using aul::EventDef;
 using aul::ParamMapping;
 
-namespace {
+namespace aul {
 
 /* Decodes a sample once per path; -1 with lastError set on failure. */
 int loadSample(aul_system *sys, const std::string &relativePath) {
@@ -64,6 +65,13 @@ int loadStreamSource(aul_system *sys, const std::string &relativePath) {
     sys->streamIndex[relativePath] = id;
     return id;
 }
+
+} // namespace aul
+
+namespace {
+
+using aul::loadSample;
+using aul::loadStreamSource;
 
 void loadBuses(aul_system *sys, const auljson::Value &list) {
     for (const auljson::Value &entry : list.array) {
@@ -189,6 +197,8 @@ aul_result loadEvent(aul_system *sys, const auljson::Value &entry) {
 aul_result loadBank(aul_system *sys, const char *path) {
     /* the caller has parked the audio thread, so draining here is safe */
     aul_stop_all(sys, 0.0f);
+    aul::silenceMusic(sys);
+    sys->musicCurrent = -1;
     aul::processCommands(sys);
     aul_update(sys);
 
@@ -217,14 +227,18 @@ aul_result loadBank(aul_system *sys, const char *path) {
     }
 
     const auljson::Value *events = root.find("events");
-    if (!events || !events->isArray()) {
-        sys->lastError = "bank has no \"events\" array";
+    const auljson::Value *music = root.find("music");
+    if ((!events || !events->isArray()) && (!music || !music->isArray())) {
+        sys->lastError = "bank has neither \"events\" nor \"music\"";
         return AUL_ERR_PARSE;
     }
-    for (const auljson::Value &entry : events->array) {
-        aul_result result = loadEvent(sys, entry);
-        if (result != AUL_OK) return result;
+    if (events) {
+        for (const auljson::Value &entry : events->array) {
+            aul_result result = loadEvent(sys, entry);
+            if (result != AUL_OK) return result;
+        }
     }
+    if (music && !aul::loadMusicSets(sys, *music)) return AUL_ERR_FILE;
     sys->mix.rebuildOrder(); /* events may have created buses */
 
     sys->lastError = "no error";

@@ -15,6 +15,7 @@ void renderBlock(aul_system *sys, float *out, uint32_t frames) {
 
     uint32_t activeCount = 0;
     renderVoices(sys, frames, activeCount);
+    renderMusic(sys, frames);
 
     bool poisoned = !sys->mix.foldDown(out, frames);
     sys->limiter.process(out, frames, sys->sampleRate);

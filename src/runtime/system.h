@@ -10,6 +10,7 @@
 #include "core/files.h"
 #include "core/miniaudio_config.h"
 #include "limiter.h"
+#include "music/music.h"
 #include "rings.h"
 #include "stream/stream.h"
 #include "voice.h"
@@ -38,6 +39,12 @@ struct aul_system {
     std::unordered_map<std::string, int> streamIndex;
     aul::BusGraph mix;
     aul::StreamPool streams;
+
+    /* adaptive music; the player belongs to the audio thread */
+    std::vector<aul::MusicSet> musicSets;
+    aul::MusicPlayer music;
+    int musicCurrent = -1; /* game threads' copy of music.set */
+    aul::Ring<aul_music_change> musicChanges{256};
 
     /* voices */
     std::unique_ptr<aul::VoiceShared[]> shared;

@@ -19,7 +19,10 @@ enum CmdType {
     CMD_SET_VOLUME,
     CMD_SET_PITCH,
     CMD_SET_PARAM,
-    CMD_SET_EFFECT /* slot = bus, a = effect, b = parameter */
+    CMD_SET_EFFECT, /* slot = bus, a = effect, b = parameter */
+    CMD_MUSIC_INTENSITY, /* f0 */
+    CMD_MUSIC_STINGER,   /* a = stinger */
+    CMD_MUSIC_STOP       /* f0 = fade seconds */
 };
 
 struct Command {

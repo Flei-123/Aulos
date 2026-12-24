@@ -307,6 +307,10 @@ void processCommands(aul_system *sys) {
             sys->mix.buses[cmd.slot]->effects[(size_t)cmd.a]->set(cmd.b, cmd.f0);
             continue;
         }
+        if (cmd.type >= CMD_MUSIC_INTENSITY) {
+            musicCommand(sys, cmd);
+            continue;
+        }
         if (cmd.slot >= sys->maxVoices) continue;
         if (cmd.type == CMD_START) {
             startVoice(sys, cmd);
