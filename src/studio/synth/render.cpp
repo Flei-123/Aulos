@@ -124,6 +124,7 @@ struct LayerPlayer {
 
     LayerPlayer(const Layer &layer, float hz, float vel, float gateSeconds, uint32_t seed)
         : l(layer), noteHz(hz), velocity(vel), gate(gateSeconds), length(gateSeconds) {
+        samplePos = (double)l.sampleStart * kRate;
         const bool noisy = l.source == Source::Resonator || l.source == Source::Sample;
         voices.resize(noisy ? 1 : (size_t)l.voices);
         for (size_t i = 0; i < voices.size(); ++i) {

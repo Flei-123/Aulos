@@ -25,7 +25,7 @@ const NumberField kNumbers[] = {
     {"width", &Layer::width, 0, 1},           {"fm_ratio", &Layer::fmRatio, 0.01f, 40},
     {"gate_rate", &Layer::gateRate, 0, 60},   {"gate_duty", &Layer::gateDuty, 0.02f, 1},
     {"at", &Layer::at, 0, 600},               {"length", &Layer::length, 0, 600},
-    {"excite", &Layer::excite, 0.0002f, 10},
+    {"excite", &Layer::excite, 0.0002f, 10},  {"start", &Layer::sampleStart, 0, 600},
 };
 
 struct CurveField { const char *name; Curve Layer::*field; };

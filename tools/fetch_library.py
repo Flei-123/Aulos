@@ -29,7 +29,8 @@ WANTED = [
     r"^Brass/(F Horn|Tenor Trombone|Tuba|Trumpet)/(sus|stac)/",
     r"^Woodwinds/Flute/(susvib|stac)/", r"^Woodwinds/Oboe/(Sus|Stacc)/",
     r"^Woodwinds/Clarinet/(susLong|stac)/", r"^Woodwinds/Bassoon/(sus|stac)/",
-    r"^Percussion/Timpani/",
+    r"^Woodwinds/Piccolo/(Sus|Stac)/", r"^Percussion/Glock/", r"^Keys/Organ/Quiet/NT5_Man3",
+    r"^Keys/Upright Nr1/UR1_[A-G]\d_(pp|mf|f)_RR1", r"^Percussion/Timpani/",
     r"^Percussion/(Anvil_Hit1|BDrumNewhit|Snare2-HitSN|cymbal-crash1|gongHit|susCymb1-(cresc|hit_))",
     r"^LICENSE", r"^README",
 ]

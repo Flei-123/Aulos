@@ -57,6 +57,11 @@ const ArtSpec kArts[] = {
     {"clarinet", "stac", "Woodwinds/Clarinet/stac", "", 0},
     {"bassoon", "sustain", "Woodwinds/Bassoon/sus", "", kSustain},
     {"bassoon", "stac", "Woodwinds/Bassoon/stac", "", 0},
+    {"piccolo", "sustain", "Woodwinds/Piccolo/Sus", "", kSustain},
+    {"piccolo", "stac", "Woodwinds/Piccolo/Stac", "", 0},
+    {"glockenspiel", "sustain", "Percussion/Glock", "", kRing},
+    {"piano", "sustain", "Keys/Upright_Nr1", "", kRing},
+    {"organ_pipes", "sustain", "Keys/Organ/Quiet", "NT5_Man3", kSustain},
     {"timpani", "sustain", "Percussion/Timpani", "Timpani", kRing},
     {"kick", "drum", "Percussion", "BDrumNewhit", kRing | kUnpitched},
     {"snare", "drum", "Percussion", "Snare2-HitSN", kRing | kUnpitched},
@@ -77,6 +82,8 @@ const Seat kSeats[] = {
     {"tuba", 2, 0.30f, 32, 0.035f},      {"trumpets", 4, 0.12f, 150, 0.03f},
     {"flute", 5, -0.12f, 200, 0.03f},    {"oboe", 5, 0.08f, 180, 0.03f},
     {"clarinet", 4, -0.08f, 120, 0.03f}, {"bassoon", 2, 0.18f, 50, 0.03f},
+    {"piccolo", 6, -0.12f, 300, 0.03f},  {"glockenspiel", 5, -0.35f, 250, 0},
+    {"piano", 4, -0.25f, 40, 0},         {"organ_pipes", 4, 0, 60, 0.03f},
     {"timpani", 2, -0.15f, 40, 0},
 };
 

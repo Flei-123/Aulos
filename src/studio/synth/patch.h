@@ -58,6 +58,7 @@ struct Layer {
     std::vector<Mode> modes;   /* resonator partials, ratio to freq */
     float excite = 0.002f;     /* seconds of noise hitting the resonator */
     Clip  sample;              /* Source::Sample */
+    float sampleStart = 0.0f;  /* seconds into the file where playing begins */
 };
 
 struct Patch {

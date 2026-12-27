@@ -5,6 +5,7 @@
 
 #include "aulos.h"
 #include "studio/check/measure.h"
+#include "studio/check/pitch.h"
 
 using harness::check;
 using harness::near;
@@ -49,6 +50,22 @@ static void testSeeds(const std::string &dir) {
     check("variations differ", file(dir + "/a/hit_1.wav") != file(dir + "/a/hit_2.wav"));
 }
 
+/* a recording that changes from 300 to 900 Hz after one second */
+static void testRecording(const std::string &dir) {
+    Clip source;
+    source.data = fixture::tone(300, 1.0);
+    const std::vector<float> second = fixture::tone(900, 1.0);
+    source.data.insert(source.data.end(), second.begin(), second.end());
+    writeWav(dir + "/source.wav", source);
+    const std::string recipe = "{\"duration\":0.5,\"tail\":0,\"layers\":[{\"source\":\"sample\",\"file\":\"" + dir +
+                               "/source.wav\",\"start\":1.2}]}";
+    fixture::run("sound.build", "{\"name\":\"cut\",\"dir\":\"" + dir + "\",\"recipe\":" + recipe + "}");
+    Clip cut;
+    const bool read = readClip(dir + "/cut.wav", cut);
+    const Pitch pitch = read ? detectPitch(cut, 4800) : Pitch();
+    check("a layer starts in the middle of its recording", std::fabs(pitch.hz - 900.0f) < 5.0f, std::to_string(pitch.hz));
+}
+
 static void testLoopAndErrors(const std::string &dir) {
     fixture::run("sound.build", "{\"name\":\"motor\",\"template\":\"engine\",\"rpm\":3000,\"dir\":\"" + dir + "\"}");
     Clip loop;
@@ -69,6 +86,7 @@ int main() {
     fixture::Scratch scratch;
     testTemplates(scratch.dir);
     testSeeds(scratch.dir);
+    testRecording(scratch.dir);
     testLoopAndErrors(scratch.dir);
     return harness::report();
 }

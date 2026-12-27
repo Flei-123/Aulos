@@ -43,9 +43,13 @@ relative to the bank, `quantize` is `now`, `beat` or `bar`.
 ## Recorded instruments
 
 ```
-python3 -I tools/fetch_library.py            # about 1.2 GB, VSCO 2 CE, CC0 1.0
+python3 -I tools/fetch_library.py            # about 1.3 GB, VSCO 2 CE, CC0 1.0
 build/aulos_studio music.library             # once: tunes and levels every file
 ```
+
+Besides strings, brass, woodwinds, harp and percussion this includes `piccolo`,
+`glockenspiel`, `piano` and `organ_pipes`. After adding recordings run
+`music.library` again; the index is not refreshed on its own.
 
 The cache lives outside every repository and is never shipped whole: a game
 contains built tracks only. The VSCO 2 CE readme asks for credit
@@ -116,7 +120,8 @@ One format, one renderer. A recipe is a patch with a timeline:
  "event": {"volume": 0.8}}
 ```
 
-* `source`: `sine triangle saw square white pink brown fm resonator sample` (`file` for sample)
+* `source`: `sine triangle saw square white pink brown fm resonator sample` (`file` for sample,
+  `start` seconds into it; `freq` is then the playback rate, 1 = as recorded)
 * values over time (`freq amp pan cutoff fm_index`): a number, `[[seconds, value], ...]`
   or `{"rel": [[0..1, value], ...]}` relative to the layer's length
 * envelope `attack decay sustain release`; `at`, `length`, `gain` (dB)
