@@ -96,6 +96,14 @@ AUL_API void aul_set_reader(aul_system *system, aul_read_fn read,
 AUL_API aul_result aul_create(const aul_config *config, aul_system **out_system);
 AUL_API void       aul_destroy(aul_system *sys);
 
+/* A sound made at run time (speech, song) becomes a 2D event of this name on
+ * `bus` and plays like any other. A name that exists is kept as it is, so hosts
+ * cache by name. The audio thread keeps running; at most AUL_MAX_ADDED_SOUNDS
+ * can be added on top of the banks. */
+#define AUL_MAX_ADDED_SOUNDS 512
+AUL_API aul_result aul_add_sound(aul_system *sys, const char *name, const float *mono,
+                                 uint32_t frames, uint32_t sample_rate, const char *bus);
+
 /* Loads a bank (buses + events). Stops everything that is currently playing.
  * Banks are additive: loading a second bank adds its events and buses. */
 AUL_API aul_result aul_load_bank(aul_system *sys, const char *path);

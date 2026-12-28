@@ -9,6 +9,8 @@
 
 #include "core/json.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <sstream>
@@ -141,6 +143,28 @@ void refused(Score &s) {
     }
 }
 
+void played(Score &s) {
+    aul_config config = {};
+    aul_system *sys = nullptr;
+    aul_create(&config, &sys);
+    aul_speech speech = speak(R"({"text":"one two"})", s);
+    const aul_result added = aul_add_sound(sys, "line", speech.samples, speech.frames, speech.sample_rate, "sfx");
+    s.check("a spoken line becomes an event", added == AUL_OK && aul_event_exists(sys, "line"),
+            aul_last_error(sys));
+    s.check("it starts", aul_play(sys, "line") != AUL_INVALID_INSTANCE, "");
+    std::vector<float> stereo(speech.sample_rate * 2, 0.0f);
+    aul_render(sys, stereo.data(), speech.sample_rate);
+    float peak = 0.0f;
+    for (float v : stereo) peak = std::max(peak, std::fabs(v));
+    s.check("and is heard", peak > 0.05f, std::to_string(peak));
+    aul_result last = AUL_OK;
+    for (int i = 0; i < AUL_MAX_ADDED_SOUNDS && last == AUL_OK; ++i)
+        last = aul_add_sound(sys, std::to_string(i).c_str(), speech.samples, 1, speech.sample_rate, nullptr);
+    s.check("the table has a ceiling", last == AUL_ERR_OUT_OF_MEMORY, aul_last_error(sys));
+    aul_speech_free(&speech);
+    aul_destroy(sys);
+}
+
 } // namespace
 
 int main() {
@@ -151,5 +175,6 @@ int main() {
     golden(score);
     voices(score);
     refused(score);
+    played(score);
     return score.finish();
 }

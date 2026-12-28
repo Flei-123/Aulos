@@ -109,6 +109,10 @@ bool openDevice(aul_system *sys);
 void endVoice(aul_system *sys, uint32_t slot, Voice &v);
 void closeDevice(aul_system *sys);
 
+/* Makes room so aul_add_sound never moves the tables the audio thread reads.
+ * Call while no audio runs (create, bank load). */
+void reserveAddedSounds(aul_system *sys);
+
 /* Parks the audio thread for as long as it lives, so tables it reads can be
  * rewritten. A no-op for offline systems. */
 class AudioPause {

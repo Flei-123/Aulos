@@ -167,6 +167,7 @@ aul_result loadBank(aul_system *sys, const char *path) {
     }
     sys->mix.rebuildOrder(); /* events may have created buses */
     sys->eventState.assign(sys->events.size(), aul::EventState());
+    aul::reserveAddedSounds(sys);
 
     sys->lastError = "no error";
     return AUL_OK;

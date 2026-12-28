@@ -310,6 +310,16 @@ tools/compare_renders.py    diffs two renders segment by segment
 .github/workflows/     CI: Linux, Windows, macOS, plus a wasm/browser job
 ```
 
+## Voice: speech and song
+
+`include/aulos_voice.h`: `aul_speak()` turns text, or notes with syllables,
+into samples, sound and word times and a mouth opening curve. German and
+English, no network, no data files, the same samples on every platform.
+Voices: `default`, `1961` (tube model), `robot`, `speaker`, `gibber`, or your
+own file like the ones in `voices/`. `aul_add_sound()` makes the result an
+event. From a shell: `build/voice_say request.json out.wav`. It sounds like an
+old computer, not like a person.
+
 ## Not there yet
 
 HRTF, a real authoring tool, and an Unreal/Godot binding. On the web the bank

@@ -31,6 +31,7 @@ extern "C" aul_result aul_create(const aul_config *config, aul_system **outSyste
     sys->mix.findOrCreate("master");
     sys->mix.rebuildOrder();
 
+    aul::reserveAddedSounds(sys);
     sys->offline = !(config && config->enable_device);
     if (!sys->offline && !aul::openDevice(sys)) {
         delete sys;

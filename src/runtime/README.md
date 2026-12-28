@@ -1,6 +1,7 @@
 # runtime
 
-The live engine behind `aulos.h`. Game threads: `playback.cpp` (start, stop),
+The live engine behind `aulos.h`. Game threads: `playback.cpp` (start, stop), `added_sounds.cpp` (samples made at run
+time, inside capacity reserved so the audio thread needs no pause),
 `plan.cpp` (which voices an event becomes), `slots.cpp` (the voice pool),
 `voice_control.cpp`, `monitor.cpp`. Audio thread: `commands.cpp`,
 `voice_render.cpp`, `placement.cpp`, `states.cpp`, buses and limiter.
