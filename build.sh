@@ -30,7 +30,10 @@ stale() {
 OBJECTS="$MA"
 for src in $(find src -name '*.cpp' | sort); do
     obj="$OUT/obj/$(echo "${src#src/}" | tr / _ | sed 's/\.cpp$/.o/')"
-    if stale "$obj"; then "$CXX" $CXXFLAGS -MMD -fPIC -c "$src" -o "$obj"; fi
+    flags=$CXXFLAGS
+    # a fused multiply-add would change the last bits of speech between machines
+    case "$src" in src/voice/*) flags="$CXXFLAGS -ffp-contract=off" ;; esac
+    if stale "$obj"; then "$CXX" $flags -MMD -fPIC -c "$src" -o "$obj"; fi
     OBJECTS="$OBJECTS $obj"
 done
 
@@ -39,7 +42,7 @@ rm -f "$OUT/libaulos.a"
 [ -n "${LIB_ONLY:-}" ] && { echo "built: $OUT/libaulos.a"; exit 0; }
 
 "$CXX" $CXXFLAGS -shared -DAULOS_BUILD_SHARED $OBJECTS -o "$OUT/libaulos.so" $LIBS
-for tool in tests/test_aulos tests/test_health tests/test_fx tests/test_stream tests/test_studio_music tests/test_studio_check tests/test_studio_sfx tests/test_music tests/bench_aulos tools/aulos_demo tools/aulos_studio; do
+for tool in tests/test_aulos tests/test_health tests/test_fx tests/test_stream tests/test_studio_music tests/test_studio_check tests/test_studio_sfx tests/test_music tests/test_events tests/test_voice tests/bench_aulos tools/aulos_demo tools/aulos_studio tools/voice_say; do
     "$CXX" $CXXFLAGS -Isrc $tool.cpp -o "$OUT/$(basename $tool)" "$OUT/libaulos.a" $LIBS
 done
 

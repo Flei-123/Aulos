@@ -12,11 +12,13 @@
 #include "limiter.h"
 #include "music/music.h"
 #include "rings.h"
+#include "state.h"
 #include "stream/stream.h"
 #include "voice.h"
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -39,6 +41,8 @@ struct aul_system {
     std::unordered_map<std::string, int> streamIndex;
     aul::BusGraph mix;
     aul::StreamPool streams;
+    std::vector<aul::StateDef> states;
+    std::vector<aul::StateMix> stateMix; /* parallel to states */
 
     /* adaptive music; the player belongs to the audio thread */
     std::vector<aul::MusicSet> musicSets;
@@ -49,12 +53,17 @@ struct aul_system {
     /* voices */
     std::unique_ptr<aul::VoiceShared[]> shared;
     std::unique_ptr<aul::Voice[]>       voices;
+    std::unique_ptr<aul::VoiceMonitor[]> monitors;
 
     /* allocation, game threads only */
     std::mutex             allocMutex;
     std::vector<uint32_t>  freeList;
     uint64_t               sequenceCounter = 1;
     uint32_t               rngState = 0x1234567u;
+    std::vector<aul::EventState> eventState;
+    std::unordered_map<std::string, std::string> switches;
+    std::deque<aul_rejection> rejections;
+    std::atomic<uint64_t> frameClock{0}; /* frames rendered, the clock of cooldowns */
 
     static constexpr size_t kRingSize = 4096;
     aul::CommandRing        commands{kRingSize};
@@ -91,6 +100,7 @@ struct aul_system {
 
 namespace aul {
 
+void advanceStates(aul_system *sys, uint32_t frames);
 void processCommands(aul_system *sys);
 void renderVoices(aul_system *sys, uint32_t frames, uint32_t &activeCount);
 

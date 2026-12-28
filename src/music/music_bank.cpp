@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The "music" array of a bank.
 #include "bank/bank_files.h"
+#include "bank/keys.h"
 #include "core/json.h"
 #include "runtime/system.h"
 
@@ -14,6 +15,8 @@ bool parseLayers(aul_system *sys, const auljson::Value &entry, MusicSet &set) {
         return false;
     }
     for (const auljson::Value &l : layers->array) {
+        if (!checkKeys(l, {"file", "from", "to", "volume"}, "layer of music \"" + set.name + "\"", sys->lastError))
+            return false;
         MusicLayer layer;
         layer.stream = loadStreamSource(sys, l.memberString("file", ""));
         if (layer.stream < 0) return false; /* lastError already set */
@@ -29,11 +32,18 @@ bool parseStingers(aul_system *sys, const auljson::Value &entry, MusicSet &set) 
     const auljson::Value *stingers = entry.find("stingers");
     if (!stingers) return true;
     for (const auljson::Value &s : stingers->array) {
+        if (!checkKeys(s, {"name", "file", "quantize", "volume"}, "stinger of music \"" + set.name + "\"",
+                       sys->lastError))
+            return false;
         MusicStinger stinger;
         stinger.name = s.memberString("name", "");
         stinger.sample = loadSample(sys, s.memberString("file", ""));
         if (stinger.sample < 0) return false;
         const std::string quantize = s.memberString("quantize", "beat");
+        if (quantize != "now" && quantize != "beat" && quantize != "bar") {
+            sys->lastError = "music \"" + set.name + "\": unknown quantize \"" + quantize + "\"";
+            return false;
+        }
         stinger.quantize = quantize == "now" ? STINGER_NOW : (quantize == "bar" ? STINGER_BAR : STINGER_BEAT);
         stinger.volume = (float)s.memberNumber("volume", 1.0);
         set.stingers.push_back(stinger);
@@ -47,6 +57,9 @@ bool loadMusicSets(aul_system *sys, const auljson::Value &list) {
     for (const auljson::Value &entry : list.array) {
         MusicSet set;
         set.name = entry.memberString("name", "");
+        if (!checkKeys(entry, {"name", "bus", "tempo", "beats_per_bar", "fade_beats", "layers", "stingers"},
+                       "music \"" + set.name + "\"", sys->lastError))
+            return false;
         set.bus = sys->mix.findOrCreate(entry.memberString("bus", "music"));
         set.tempo = entry.memberNumber("tempo", 120.0);
         set.beatsPerBar = (int)entry.memberNumber("beats_per_bar", 4.0);

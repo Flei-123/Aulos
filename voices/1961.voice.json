@@ -1,0 +1,8 @@
+{
+  "generator": "tube",
+  "pitch": 110,
+  "rate": 0.95,
+  "flutter": 0.1,
+  "range": 0.8,
+  "vibrato_depth": 0.2
+}

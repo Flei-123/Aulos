@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-// Game threads: voice allocation, stealing and per voice control.
-#include "system.h"
+// Game threads: starting and stopping events.
+#include "plan.h"
+#include "slots.h"
 
 #include <algorithm>
 #include <cmath>
@@ -10,203 +11,149 @@ using aul::EventDef;
 
 namespace {
 
-inline aul_instance makeHandle(uint32_t slot, uint32_t generation) {
-    return (aul_instance)((slot + 1u) | (generation << 16));
+bool coolingDown(aul_system *sys, int eventId) {
+    const EventDef &def = sys->events[(size_t)eventId];
+    const aul::EventState &state = sys->eventState[(size_t)eventId];
+    if (def.cooldown <= 0.0f || !state.started) return false;
+    const uint64_t since = sys->frameClock.load(std::memory_order_relaxed) - state.lastStart;
+    return (double)since < (double)def.cooldown * (double)sys->sampleRate;
 }
 
-/* A stale handle carries an old generation and so turns every call into a no-op. */
-bool decodeHandle(aul_system *sys, aul_instance h, uint32_t &slot, uint32_t &generation) {
-    if (h == AUL_INVALID_INSTANCE) return false;
-    slot = (h & 0xFFFFu) - 1u;
-    generation = h >> 16;
-    if (slot >= sys->maxVoices) return false;
-    return sys->shared[slot].generation.load(std::memory_order_acquire) == generation;
-}
-
-bool post(aul_system *sys, const Command &cmd) {
-    if (sys->commands.push(cmd)) return true;
-    sys->statCmdDropped.fetch_add(1, std::memory_order_relaxed);
-    return false;
-}
-
-/* Caller holds allocMutex. */
-void releaseSlot(aul_system *sys, uint32_t slot) {
-    sys->shared[slot].active.store(0, std::memory_order_release);
-    sys->shared[slot].eventPlusOne.store(0, std::memory_order_relaxed);
-    sys->shared[slot].priority.store(0, std::memory_order_relaxed);
-    sys->freeList.push_back(slot);
-}
-
-/* Picks a slot for a new voice; false when the sound is not worth playing.
- * Caller holds allocMutex. */
-bool acquireSlot(aul_system *sys, int priority, uint32_t &outSlot) {
-    if (!sys->freeList.empty()) {
-        outSlot = sys->freeList.back();
-        sys->freeList.pop_back();
-        return true;
-    }
-
-    /* pool exhausted: steal the least important voice we outrank */
-    int      bestSlot = -1;
-    uint32_t bestPriority = 0;
-    uint64_t bestSequence = 0;
-    for (uint32_t i = 0; i < sys->maxVoices; ++i) {
-        if (sys->shared[i].active.load(std::memory_order_relaxed) == 0) {
-            bestSlot = (int)i;
-            bestPriority = 0;
-            break;
-        }
-        uint32_t p = sys->shared[i].priority.load(std::memory_order_relaxed);
-        uint64_t s = sys->shared[i].sequence.load(std::memory_order_relaxed);
-        if (bestSlot < 0 || p < bestPriority || (p == bestPriority && s < bestSequence)) {
-            bestSlot = (int)i;
-            bestPriority = p;
-            bestSequence = s;
-        }
-    }
-    if (bestSlot < 0) return false;
-    if ((int)bestPriority > priority) return false; /* everything playing is louder news */
-
-    sys->statStolen.fetch_add(1, std::memory_order_relaxed);
-    outSlot = (uint32_t)bestSlot;
-    return true;
-}
-
-/* Enforces max_instances by stopping the oldest voice of the same event.
- * Caller holds allocMutex. */
-void enforceInstanceLimit(aul_system *sys, int eventId, int limit) {
-    if (limit <= 0) return;
-    for (;;) {
-        int count = 0;
-        int oldestSlot = -1;
-        uint64_t oldestSequence = 0;
-        for (uint32_t i = 0; i < sys->maxVoices; ++i) {
-            if (sys->shared[i].active.load(std::memory_order_relaxed) == 0) continue;
-            if ((int)sys->shared[i].eventPlusOne.load(std::memory_order_relaxed) != eventId + 1) continue;
-            ++count;
-            uint64_t s = sys->shared[i].sequence.load(std::memory_order_relaxed);
-            if (oldestSlot < 0 || s < oldestSequence) {
-                oldestSlot = (int)i;
-                oldestSequence = s;
-            }
-        }
-        if (count < limit || oldestSlot < 0) return;
-
-        Command cmd;
-        cmd.type = aul::CMD_STOP;
-        cmd.slot = (uint32_t)oldestSlot;
-        cmd.generation = sys->shared[oldestSlot].generation.load(std::memory_order_relaxed);
-        post(sys, cmd);
-        /* free the slot on our side immediately, the audio thread's reclaim
-         * for this generation will simply be ignored */
-        releaseSlot(sys, (uint32_t)oldestSlot);
-    }
-}
-
-/* Fills the start command with the randomised sample, volume and pitch. */
-Command startCommand(aul_system *sys, int eventId, const EventDef &def) {
+Command startCommand(const aul_system *sys, const aul::Step &step, const aul_play_options &options) {
     Command cmd;
     cmd.type = aul::CMD_START;
-    cmd.a = eventId;
-    cmd.b = def.samples[aul::nextRandom(sys->rngState) % def.samples.size()];
-    if (def.stream) {
-        if (!sys->offline) sys->streams.startWorker();
-        cmd.stream = sys->streams.open(sys->streamSources[(size_t)cmd.b], def.loop, sys->sampleRate);
+    cmd.a = step.eventId;
+    cmd.b = step.sourceId;
+    cmd.f0 = step.volume;
+    cmd.f1 = step.pitch;
+    cmd.delayFrames = step.delayFrames;
+    cmd.cursor = step.cursor;
+    cmd.userVolume = options.volume > 0.0f ? options.volume : 1.0f;
+    cmd.userPitch = options.pitch > 0.0f ? options.pitch : 1.0f;
+    cmd.occlusion = aul::clampf(options.occlusion, 0.0f, 1.0f);
+    if (options.spatial || sys->events[(size_t)step.eventId].spatial) {
+        cmd.px = options.position.x;
+        cmd.py = options.position.y;
+        cmd.pz = options.position.z;
     }
-    float volume = def.volume * (1.0f + def.volumeRandom * aul::randomBipolar(sys->rngState));
-    float pitch  = def.pitch  * (1.0f + def.pitchRandom  * aul::randomBipolar(sys->rngState));
-    cmd.f0 = volume < 0.0f ? 0.0f : volume;
-    cmd.f1 = pitch < 0.01f ? 0.01f : pitch;
     return cmd;
 }
 
-aul_instance startEvent(aul_system *sys, const char *eventName, bool spatial,
-                        aul_vec3 position, const char *busName) {
-    if (!sys || !eventName) return AUL_INVALID_INSTANCE;
-    auto it = sys->eventIndex.find(eventName);
-    if (it == sys->eventIndex.end()) return AUL_INVALID_INSTANCE;
-
-    const int eventId = it->second;
-    const EventDef &def = sys->events[(size_t)eventId];
-    std::lock_guard<std::mutex> lock(sys->allocMutex);
-    enforceInstanceLimit(sys, eventId, def.maxInstances);
-
-    uint32_t slot = 0;
-    if (!acquireSlot(sys, def.priority, slot)) {
-        sys->statDropped.fetch_add(1, std::memory_order_relaxed);
-        return AUL_INVALID_INSTANCE;
+/* Puts one step into a slot; `group` is the handle of the first one. */
+aul_play_status startStep(aul_system *sys, const aul::Step &step, int rootId,
+                          const aul_play_options &options, aul_instance &group) {
+    const EventDef &def = sys->events[(size_t)step.eventId];
+    Command cmd = startCommand(sys, step, options);
+    if (def.stream) {
+        if (!sys->offline) sys->streams.startWorker();
+        cmd.stream = sys->streams.open(sys->streamSources[(size_t)step.sourceId], def.loop, sys->sampleRate);
+        if (cmd.stream < 0) return AUL_PLAY_NO_STREAM; /* every slot busy, or a bad file */
     }
-    uint32_t generation = (sys->shared[slot].generation.load(std::memory_order_relaxed) + 1) & 0xFFFFu;
-    if (generation == 0) generation = 1;
-
-    Command cmd = startCommand(sys, eventId, def);
-    if (def.stream && cmd.stream < 0) { /* every stream slot busy, or a bad file */
-        if (!sys->shared[slot].active.load(std::memory_order_relaxed)) sys->freeList.push_back(slot);
-        sys->statDropped.fetch_add(1, std::memory_order_relaxed);
-        return AUL_INVALID_INSTANCE;
+    if (!aul::acquireSlot(sys, def.priority, group, cmd.slot)) {
+        sys->streams.release(cmd.stream);
+        return AUL_PLAY_NO_VOICE;
     }
-    cmd.slot = slot;
-    cmd.generation = generation;
+    aul::VoiceShared &shared = sys->shared[cmd.slot];
+    cmd.generation = (shared.generation.load(std::memory_order_relaxed) + 1) & 0xFFFFu;
+    if (cmd.generation == 0) cmd.generation = 1;
     /* unknown bus name: documented fallback is the event's own bus */
-    cmd.busOverride = (busName && busName[0]) ? sys->mix.find(busName) : -1;
-    if (spatial || def.spatial) {
-        cmd.px = position.x;
-        cmd.py = position.y;
-        cmd.pz = position.z;
-    }
+    cmd.busOverride = (options.bus && options.bus[0]) ? sys->mix.find(options.bus) : -1;
+    const aul_instance handle = group ? group : aul::makeHandle(cmd.slot, cmd.generation);
 
-    aul::VoiceShared &shared = sys->shared[slot];
-    shared.generation.store(generation, std::memory_order_relaxed);
-    shared.eventPlusOne.store((uint32_t)eventId + 1, std::memory_order_relaxed);
+    shared.generation.store(cmd.generation, std::memory_order_relaxed);
+    shared.eventPlusOne.store((uint32_t)step.eventId + 1, std::memory_order_relaxed);
+    shared.rootPlusOne.store((uint32_t)rootId + 1, std::memory_order_relaxed);
+    shared.group.store(handle, std::memory_order_relaxed);
     shared.priority.store((uint32_t)std::max(0, def.priority), std::memory_order_relaxed);
     shared.sequence.store(sys->sequenceCounter++, std::memory_order_relaxed);
     shared.active.store(1, std::memory_order_release);
 
-    if (!post(sys, cmd)) {
+    if (!aul::post(sys, cmd)) {
         sys->streams.release(cmd.stream);
-        releaseSlot(sys, slot);
-        return AUL_INVALID_INSTANCE;
+        aul::releaseSlot(sys, cmd.slot);
+        return AUL_PLAY_QUEUE_FULL;
     }
+    group = handle;
+    return AUL_PLAY_OK;
+}
+
+/* Caller holds allocMutex. */
+aul_play_status startEvent(aul_system *sys, int eventId, const aul_play_options &options,
+                           aul_instance &group) {
+    if (coolingDown(sys, eventId)) return AUL_PLAY_COOLDOWN;
+    std::vector<aul::Step> plan;
+    const aul::SwitchChoice choice{options.switch_group, options.switch_value};
+    if (!aul::buildPlan(sys, eventId, choice, plan)) return AUL_PLAY_NO_CASE;
+    aul::enforceInstanceLimit(sys, eventId, sys->events[(size_t)eventId].maxInstances);
+
+    aul_play_status status = AUL_PLAY_OK;
+    for (const aul::Step &step : plan) {
+        const aul_play_status one = startStep(sys, step, eventId, options, group);
+        if (one != AUL_PLAY_OK) status = one;
+    }
+    if (group == AUL_INVALID_INSTANCE) return status;
+    sys->eventState[(size_t)eventId].started = true;
+    sys->eventState[(size_t)eventId].lastStart = sys->frameClock.load(std::memory_order_relaxed);
     sys->statStarted.fetch_add(1, std::memory_order_relaxed);
-    return makeHandle(slot, generation);
+    return AUL_PLAY_OK;
 }
 
-/* Command for a live voice; false when the handle is stale. */
-bool voiceCommand(aul_system *sys, aul_instance inst, uint32_t type, Command &cmd) {
-    uint32_t slot, generation;
-    if (!sys || !decodeHandle(sys, inst, slot, generation)) return false;
-    cmd.type = type;
-    cmd.slot = slot;
-    cmd.generation = generation;
-    return true;
+aul_instance play(aul_system *sys, const char *name, bool spatial, aul_vec3 position, const char *bus) {
+    aul_play_options options = {};
+    options.spatial = spatial ? 1 : 0;
+    options.position = position;
+    options.bus = bus;
+    return aul_play_ex(sys, name, &options, nullptr);
 }
-
-bool finite(aul_vec3 v) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); }
 
 } // namespace
 
+extern "C" aul_instance aul_play_ex(aul_system *sys, const char *eventName,
+                                    const aul_play_options *options, aul_play_status *outStatus) {
+    aul_play_status status = AUL_PLAY_UNKNOWN_EVENT;
+    aul_instance group = AUL_INVALID_INSTANCE;
+    if (sys && eventName) {
+        std::lock_guard<std::mutex> lock(sys->allocMutex);
+        auto it = sys->eventIndex.find(eventName);
+        if (it != sys->eventIndex.end())
+            status = startEvent(sys, it->second, options ? *options : aul_play_options(), group);
+        if (status != AUL_PLAY_OK) {
+            aul::reject(sys, eventName, status);
+            sys->statDropped.fetch_add(1, std::memory_order_relaxed);
+        }
+    }
+    if (outStatus) *outStatus = status;
+    return group;
+}
+
 extern "C" aul_instance aul_play(aul_system *sys, const char *eventName) {
-    return startEvent(sys, eventName, false, aul_vec3{0, 0, 0}, nullptr);
+    return play(sys, eventName, false, aul_vec3{0, 0, 0}, nullptr);
 }
 
 extern "C" aul_instance aul_play_3d(aul_system *sys, const char *eventName, aul_vec3 position) {
-    return startEvent(sys, eventName, true, position, nullptr);
+    return play(sys, eventName, true, position, nullptr);
 }
 
 extern "C" aul_instance aul_play_on_bus(aul_system *sys, const char *eventName, const char *busName) {
-    return startEvent(sys, eventName, false, aul_vec3{0, 0, 0}, busName);
+    return play(sys, eventName, false, aul_vec3{0, 0, 0}, busName);
 }
 
 extern "C" aul_instance aul_play_3d_on_bus(aul_system *sys, const char *eventName,
                                            aul_vec3 position, const char *busName) {
-    return startEvent(sys, eventName, true, position, busName);
+    return play(sys, eventName, true, position, busName);
 }
 
 extern "C" void aul_stop(aul_system *sys, aul_instance inst, float fadeSeconds) {
-    Command cmd;
-    if (!voiceCommand(sys, inst, aul::CMD_STOP, cmd)) return;
-    cmd.f0 = fadeSeconds > 0.0f ? fadeSeconds : 0.0f;
-    post(sys, cmd);
+    if (!sys) return;
+    std::lock_guard<std::mutex> lock(sys->allocMutex);
+    aul::forEachInGroup(sys, inst, [&](uint32_t slot, uint32_t generation) {
+        Command cmd;
+        cmd.type = aul::CMD_STOP;
+        cmd.slot = slot;
+        cmd.generation = generation;
+        cmd.f0 = fadeSeconds > 0.0f ? fadeSeconds : 0.0f;
+        aul::post(sys, cmd);
+    });
 }
 
 extern "C" void aul_stop_all(aul_system *sys, float fadeSeconds) {
@@ -214,52 +161,21 @@ extern "C" void aul_stop_all(aul_system *sys, float fadeSeconds) {
     Command cmd;
     cmd.type = aul::CMD_STOP_ALL;
     cmd.f0 = fadeSeconds > 0.0f ? fadeSeconds : 0.0f;
-    post(sys, cmd);
+    aul::post(sys, cmd);
 }
 
 extern "C" int aul_is_playing(aul_system *sys, aul_instance inst) {
-    uint32_t slot, generation;
-    if (!sys || !decodeHandle(sys, inst, slot, generation)) return 0;
-    return sys->shared[slot].active.load(std::memory_order_acquire) ? 1 : 0;
+    if (!sys) return 0;
+    std::lock_guard<std::mutex> lock(sys->allocMutex);
+    int playing = 0;
+    aul::forEachInGroup(sys, inst, [&](uint32_t, uint32_t) { playing = 1; });
+    return playing;
 }
 
-extern "C" void aul_set_position(aul_system *sys, aul_instance inst, aul_vec3 position, aul_vec3 velocity) {
-    Command cmd;
-    if (!finite(position) || !finite(velocity) || !voiceCommand(sys, inst, aul::CMD_SET_POSITION, cmd)) return;
-    cmd.px = position.x; cmd.py = position.y; cmd.pz = position.z;
-    cmd.vx = velocity.x; cmd.vy = velocity.y; cmd.vz = velocity.z;
-    post(sys, cmd);
-}
-
-extern "C" void aul_set_volume(aul_system *sys, aul_instance inst, float volume) {
-    Command cmd;
-    if (!std::isfinite(volume) || !voiceCommand(sys, inst, aul::CMD_SET_VOLUME, cmd)) return;
-    cmd.f0 = volume < 0.0f ? 0.0f : volume;
-    post(sys, cmd);
-}
-
-extern "C" void aul_set_pitch(aul_system *sys, aul_instance inst, float pitch) {
-    Command cmd;
-    if (!std::isfinite(pitch) || !voiceCommand(sys, inst, aul::CMD_SET_PITCH, cmd)) return;
-    cmd.f0 = pitch < 0.01f ? 0.01f : pitch;
-    post(sys, cmd);
-}
-
-extern "C" void aul_set_parameter(aul_system *sys, aul_instance inst, const char *name, float value) {
-    Command cmd;
-    if (!name || !std::isfinite(value) || !voiceCommand(sys, inst, aul::CMD_SET_PARAM, cmd)) return;
-
-    uint32_t eventPlusOne = sys->shared[cmd.slot].eventPlusOne.load(std::memory_order_relaxed);
-    if (eventPlusOne == 0) return;
-    const EventDef &def = sys->events[(size_t)(eventPlusOne - 1)];
-    for (size_t i = 0; i < def.params.size(); ++i) {
-        if (def.params[i].name != name) continue;
-        cmd.a = (int32_t)i;
-        cmd.f0 = value;
-        post(sys, cmd);
-        return;
-    }
-    /* unknown parameter names are not an error */
+extern "C" void aul_set_switch(aul_system *sys, const char *group, const char *value) {
+    if (!sys || !group || !value) return;
+    std::lock_guard<std::mutex> lock(sys->allocMutex);
+    sys->switches[group] = value;
 }
 
 extern "C" void aul_update(aul_system *sys) {
@@ -271,6 +187,6 @@ extern "C" void aul_update(aul_system *sys) {
         aul::VoiceShared &slot = sys->shared[r.slot];
         if (slot.generation.load(std::memory_order_relaxed) != r.generation) continue; /* stolen */
         if (slot.active.load(std::memory_order_relaxed) == 0) continue;                /* already back */
-        releaseSlot(sys, r.slot);
+        aul::releaseSlot(sys, r.slot);
     }
 }

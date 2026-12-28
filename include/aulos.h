@@ -142,7 +142,76 @@ AUL_API void aul_set_pitch(aul_system *sys, aul_instance inst, float pitch);
 
 /* Named parameter as declared in the bank, e.g. "rpm" or "energy".
  * Unknown names are ignored silently - the sound designer owns that list. */
-AUL_API void aul_set_parameter(aul_system *sys, aul_instance inst, const char *name, float value);
+AUL_API int  aul_set_parameter(aul_system *sys, aul_instance inst, const char *name, float value);
+
+/* How much of a wall is between the voice and the ear, 0..1. It muffles and
+ * quietens, gliding over a tenth of a second. */
+AUL_API void aul_set_occlusion(aul_system *sys, aul_instance inst, float amount);
+
+/* ---- play with options, switches, mix states ---------------------------- */
+
+typedef struct aul_play_options {
+    const char *bus;          /* NULL: the event's own                       */
+    int         spatial;      /* use position even for a 2D event            */
+    aul_vec3    position;
+    float       volume;       /* <= 0 means 1                                */
+    float       pitch;        /* <= 0 means 1                                */
+    const char *switch_group; /* overrides aul_set_switch for this one start */
+    const char *switch_value;
+    float       occlusion;
+} aul_play_options;
+
+/* Why a start did not happen, or why a running voice was cut. */
+typedef enum aul_play_status {
+    AUL_PLAY_OK = 0,
+    AUL_PLAY_UNKNOWN_EVENT,
+    AUL_PLAY_COOLDOWN,
+    AUL_PLAY_NO_VOICE,
+    AUL_PLAY_NO_STREAM,
+    AUL_PLAY_NO_CASE,
+    AUL_PLAY_QUEUE_FULL,
+    AUL_PLAY_STOLEN,
+    AUL_PLAY_INSTANCE_LIMIT
+} aul_play_status;
+
+/* One handle stands for every voice the event started (layers, chain steps):
+ * stop, volume, pitch, position and parameters apply to all of them. */
+AUL_API aul_instance aul_play_ex(aul_system *sys, const char *event_name,
+                                 const aul_play_options *options, aul_play_status *out_status);
+
+/* The value switch events of this group follow until it is changed. */
+AUL_API void aul_set_switch(aul_system *sys, const char *group, const char *value);
+
+/* Fades a "states" entry of the bank in or out. fade_seconds < 0 uses the
+ * bank's own time. Several states can be active; their changes multiply. */
+AUL_API aul_result aul_set_state(aul_system *sys, const char *name, int active, float fade_seconds);
+AUL_API int        aul_state_active(aul_system *sys, const char *name);
+
+/* ---- what is playing --------------------------------------------------- */
+
+typedef struct aul_voice_info {
+    aul_instance instance;
+    char         event[64];  /* the sample event, also inside a container */
+    char         bus[32];
+    float        volume;     /* gain of the voice before its bus          */
+    float        pitch;
+    float        lowpass_hz;
+    float        occlusion;
+    int          delayed;    /* not audible yet                           */
+    int          spatial;
+    uint32_t     priority;
+} aul_voice_info;
+
+typedef struct aul_rejection {
+    double          seconds; /* rendered time of the refusal */
+    char            event[64];
+    aul_play_status reason;
+} aul_rejection;
+
+/* Both fill at most max entries and return how many; rejections oldest first. */
+AUL_API uint32_t    aul_get_voices(aul_system *sys, aul_voice_info *out, uint32_t max);
+AUL_API uint32_t    aul_get_rejections(aul_system *sys, aul_rejection *out, uint32_t max);
+AUL_API const char *aul_play_status_name(aul_play_status status);
 
 /* ---- buses ------------------------------------------------------------- */
 
@@ -233,6 +302,10 @@ AUL_API aul_result aul_restart_device(aul_system *sys);
 /* Renders interleaved stereo float32. Only call this directly when the
  * system was created with enable_device = 0. */
 AUL_API void aul_render(aul_system *sys, float *out_interleaved_stereo, uint32_t frame_count);
+
+/* The master limiter over a finished buffer, for hosts that add the outputs of
+ * several systems: each is limited, their sum is not. */
+AUL_API void aul_limit(float *stereo, uint32_t frames, uint32_t sample_rate);
 
 #ifdef __cplusplus
 } /* extern "C" */

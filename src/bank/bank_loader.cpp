@@ -2,13 +2,12 @@
 // JSON bank -> buses and events. Game thread, with the audio thread parked.
 #include "bank_files.h"
 #include "core/json.h"
+#include "keys.h"
+#include "loaders.h"
 #include "runtime/bus_config.h"
 #include "runtime/system.h"
 
 #include <algorithm>
-
-using aul::EventDef;
-using aul::ParamMapping;
 
 namespace aul {
 
@@ -70,9 +69,6 @@ int loadStreamSource(aul_system *sys, const std::string &relativePath) {
 
 namespace {
 
-using aul::loadSample;
-using aul::loadStreamSource;
-
 void loadBuses(aul_system *sys, const auljson::Value &list) {
     for (const auljson::Value &entry : list.array) {
         std::string name = entry.memberString("name", "");
@@ -91,107 +87,27 @@ void loadBuses(aul_system *sys, const auljson::Value &list) {
     }
 }
 
-bool loadEventSamples(aul_system *sys, const auljson::Value &entry, EventDef &def) {
-    def.stream = entry.memberBool("stream", false);
-    std::vector<const auljson::Value *> paths;
-    const auljson::Value *list = entry.find("samples");
-    if (list && list->isArray()) {
-        for (const auljson::Value &s : list->array) paths.push_back(&s);
-    } else if (const auljson::Value *single = entry.find("sample")) {
-        paths.push_back(single);
-    }
-    for (const auljson::Value *path : paths) {
-        if (path->type != auljson::Type::String) continue;
-        int id = def.stream ? loadStreamSource(sys, path->string) : loadSample(sys, path->string);
-        if (id < 0) return false;
-        def.samples.push_back(id);
+bool checkBusKeys(aul_system *sys, const auljson::Value &list) {
+    std::string error;
+    for (const auljson::Value &entry : list.array) {
+        const std::string name = "bus \"" + entry.memberString("name", "") + "\"";
+        bool ok = aul::checkKeys(entry, {"name", "parent", "volume", "sends", "effects"}, name, error);
+        if (const auljson::Value *sends = entry.find("sends"))
+            for (const auljson::Value &send : sends->array)
+                ok = ok && aul::checkKeys(send, {"to", "level"}, "send of " + name, error);
+        if (ok) continue;
+        sys->lastError = error;
+        return false;
     }
     return true;
 }
 
-std::vector<std::pair<float, float>> readCurve(const auljson::Value &param) {
-    std::vector<std::pair<float, float>> curve;
-    const auljson::Value *points = param.find("curve");
-    if (points && points->isArray()) {
-        for (const auljson::Value &pt : points->array)
-            if (pt.isArray() && pt.array.size() >= 2)
-                curve.emplace_back((float)pt.array[0].numberOr(0.0), (float)pt.array[1].numberOr(0.0));
+aul_result loadEvents(aul_system *sys, const auljson::Value &list) {
+    for (const auljson::Value &entry : list.array) {
+        aul_result result = aul::loadEvent(sys, entry);
+        if (result != AUL_OK) return result;
     }
-    std::sort(curve.begin(), curve.end(),
-              [](const std::pair<float, float> &a, const std::pair<float, float> &b) {
-                  return a.first < b.first;
-              });
-    return curve;
-}
-
-aul_result loadParams(aul_system *sys, const auljson::Value &entry, EventDef &def) {
-    const auljson::Value *params = entry.find("parameters");
-    if (!params || !params->isArray()) return AUL_OK;
-    for (const auljson::Value &p : params->array) {
-        if (def.params.size() >= aul::kMaxParams) {
-            sys->lastError = "event \"" + def.name + "\" declares more than 8 parameters";
-            return AUL_ERR_PARSE;
-        }
-        ParamMapping mapping;
-        mapping.name = p.memberString("name", "");
-        if (mapping.name.empty()) continue;
-        std::string target = p.memberString("target", "volume");
-        mapping.target = target == "pitch"   ? aul::PARAM_PITCH :
-                         target == "lowpass" ? aul::PARAM_LOWPASS : aul::PARAM_VOLUME;
-        mapping.curve = readCurve(p);
-        if (mapping.curve.empty()) {
-            sys->lastError = "parameter \"" + mapping.name + "\" has an empty curve";
-            return AUL_ERR_PARSE;
-        }
-        mapping.defaultValue = (float)p.memberNumber("default", mapping.curve.front().first);
-        def.params.push_back(std::move(mapping));
-    }
-    return AUL_OK;
-}
-
-void loadSettings(aul_system *sys, const auljson::Value &entry, EventDef &def) {
-    def.bus           = sys->mix.findOrCreate(entry.memberString("bus", "master"));
-    def.volume        = (float)entry.memberNumber("volume", 1.0);
-    def.volumeRandom  = (float)entry.memberNumber("volume_random", 0.0);
-    def.pitch         = (float)entry.memberNumber("pitch", 1.0);
-    def.pitchRandom   = (float)entry.memberNumber("pitch_random", 0.0);
-    def.loop          = entry.memberBool("loop", false);
-    def.priority      = (int)entry.memberNumber("priority", 128.0);
-    def.spatial       = entry.memberBool("spatial", false);
-    def.minDistance   = (float)entry.memberNumber("min_distance", 1.0);
-    def.maxDistance   = (float)entry.memberNumber("max_distance", 100.0);
-    def.rolloffFactor = (float)entry.memberNumber("rolloff_factor", 1.0);
-    def.doppler       = (float)entry.memberNumber("doppler", 0.0);
-    def.maxInstances  = (int)entry.memberNumber("max_instances", 0.0);
-    def.lowpassHz     = (float)entry.memberNumber("lowpass", 22000.0);
-    def.rolloff       = entry.memberString("rolloff", "inverse") == "linear" ? 1 : 0;
-    if (def.maxDistance <= def.minDistance) def.maxDistance = def.minDistance + 0.001f;
-}
-
-aul_result loadEvent(aul_system *sys, const auljson::Value &entry) {
-    EventDef def;
-    def.name = entry.memberString("name", "");
-    if (def.name.empty()) {
-        sys->lastError = "an event has no name";
-        return AUL_ERR_PARSE;
-    }
-    if (!loadEventSamples(sys, entry, def)) return AUL_ERR_FILE; /* lastError already set */
-    if (def.samples.empty()) {
-        sys->lastError = "event \"" + def.name + "\" has no samples";
-        return AUL_ERR_PARSE;
-    }
-    loadSettings(sys, entry, def);
-    aul_result result = loadParams(sys, entry, def);
-    if (result != AUL_OK) return result;
-
-    auto existing = sys->eventIndex.find(def.name);
-    if (existing != sys->eventIndex.end()) {
-        sys->events[(size_t)existing->second] = std::move(def);
-    } else {
-        sys->eventIndex[def.name] = (int)sys->events.size();
-        sys->events.push_back(std::move(def));
-    }
-    return AUL_OK;
+    return aul::linkEvents(sys);
 }
 
 aul_result loadBank(aul_system *sys, const char *path) {
@@ -217,10 +133,16 @@ aul_result loadBank(aul_system *sys, const char *path) {
         sys->lastError = "bank root must be an object";
         return AUL_ERR_PARSE;
     }
+    std::string unknown;
+    if (!aul::checkKeys(root, {"buses", "events", "music", "states"}, "bank", unknown)) {
+        sys->lastError = unknown;
+        return AUL_ERR_PARSE;
+    }
 
     /* buses first, so events can reference them */
     const auljson::Value *buses = root.find("buses");
     if (buses && buses->isArray()) {
+        if (!checkBusKeys(sys, *buses)) return AUL_ERR_PARSE;
         loadBuses(sys, *buses);
         aul_result routed = aul::loadBusRouting(sys, *buses);
         if (routed != AUL_OK) return routed;
@@ -233,13 +155,18 @@ aul_result loadBank(aul_system *sys, const char *path) {
         return AUL_ERR_PARSE;
     }
     if (events) {
-        for (const auljson::Value &entry : events->array) {
-            aul_result result = loadEvent(sys, entry);
-            if (result != AUL_OK) return result;
-        }
+        aul_result result = loadEvents(sys, *events);
+        if (result != AUL_OK) return result;
     }
     if (music && !aul::loadMusicSets(sys, *music)) return AUL_ERR_FILE;
+    sys->states.clear();
+    sys->stateMix.clear();
+    if (const auljson::Value *states = root.find("states")) {
+        aul_result result = aul::loadStates(sys, *states);
+        if (result != AUL_OK) return result;
+    }
     sys->mix.rebuildOrder(); /* events may have created buses */
+    sys->eventState.assign(sys->events.size(), aul::EventState());
 
     sys->lastError = "no error";
     return AUL_OK;

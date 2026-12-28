@@ -20,6 +20,11 @@ option(AULOS_INSTALL        "Generate install rules"                ${AULOS_IS_T
 
 file(GLOB_RECURSE AULOS_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 list(APPEND AULOS_SOURCES src/core/miniaudio_impl.c)
+# a fused multiply-add would change the last bits of speech between machines
+if(NOT MSVC)
+    file(GLOB_RECURSE AULOS_VOICE_SOURCES src/voice/*.cpp)
+    set_source_files_properties(${AULOS_VOICE_SOURCES} PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
+endif()
 
 # ---- static library (the normal way to embed Aulos) ----------------------
 add_library(aulos STATIC ${AULOS_SOURCES})
@@ -91,7 +96,7 @@ if(AULOS_BUILD_TESTS)
                      ${CMAKE_CURRENT_SOURCE_DIR}/examples/test_bank.json
                      ${CMAKE_CURRENT_SOURCE_DIR}/assets)
 
-    foreach(name health fx stream studio_music studio_check studio_sfx music)
+    foreach(name health fx stream studio_music studio_check studio_sfx music events voice)
         add_executable(test_${name} tests/test_${name}.cpp)
         target_include_directories(test_${name} PRIVATE src extern)
         target_link_libraries(test_${name} PRIVATE aulos)

@@ -10,6 +10,7 @@ namespace aul {
 namespace {
 
 void renderBlock(aul_system *sys, float *out, uint32_t frames) {
+    advanceStates(sys, frames);
     sys->mix.clearBuffers(frames);
     std::memset(out, 0, sizeof(float) * (size_t)frames * 2);
 
@@ -17,7 +18,7 @@ void renderBlock(aul_system *sys, float *out, uint32_t frames) {
     renderVoices(sys, frames, activeCount);
     renderMusic(sys, frames);
 
-    bool poisoned = !sys->mix.foldDown(out, frames);
+    bool poisoned = !sys->mix.foldDown(out, frames, sys->sampleRate);
     sys->limiter.process(out, frames, sys->sampleRate);
     if (silenceIfNotFinite(out, frames)) {
         sys->limiter.gain = 1.0f;
@@ -38,6 +39,12 @@ void renderBlock(aul_system *sys, float *out, uint32_t frames) {
 } // namespace
 } // namespace aul
 
+extern "C" void aul_limit(float *stereo, uint32_t frames, uint32_t sampleRate) {
+    if (!stereo || !sampleRate) return;
+    aul::MasterLimiter limiter;
+    limiter.process(stereo, frames, sampleRate);
+}
+
 extern "C" void aul_render(aul_system *sys, float *out, uint32_t frameCount) {
     if (!sys || !out) return;
     aul::processCommands(sys);
@@ -47,6 +54,7 @@ extern "C" void aul_render(aul_system *sys, float *out, uint32_t frameCount) {
          * render deterministic */
         if (sys->offline) sys->streams.service();
         aul::renderBlock(sys, out + (size_t)done * 2, block);
+        sys->frameClock.fetch_add(block, std::memory_order_relaxed);
         done += block;
     }
 }

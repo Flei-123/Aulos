@@ -1,5 +1,7 @@
 # bank
 
-Turns a JSON bank into buses and events (`bank_loader.cpp`, entry:
-`aul_load_bank*`). Runs on the game thread while the audio thread is parked.
-Tests: `tests/test_aulos.cpp`.
+Turns a JSON bank into buses, events and mix states. Entry: `aul_load_bank*` in
+`bank_loader.cpp`; one loader per part (`event_loader.cpp`, `event_links.cpp`,
+`state_loader.cpp`). Unknown keys are errors (`keys.h`). Runs on the game thread
+while the audio thread is parked.
+Tests: `tests/test_events.cpp`, `tests/test_aulos.cpp`.

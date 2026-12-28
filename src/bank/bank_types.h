@@ -27,8 +27,17 @@ struct ParamMapping {
     float defaultValue = 0.0f;
 };
 
+enum class EventKind { Samples, Switch, Layers, Chain };
+
 struct EventDef {
     std::string name;
+    EventKind kind = EventKind::Samples;
+    /* container events: names as written, ids resolved once the bank is read */
+    std::vector<std::string> childNames;
+    std::vector<int> children;
+    std::string switchGroup;
+    std::vector<std::string> caseNames; /* parallel to children for switches */
+    std::string defaultCase;
     std::vector<int> samples;     /* sample ids, or stream source ids      */
     bool  stream        = false;  /* decode while playing, for long files  */
     int   bus           = 0;
@@ -46,7 +55,25 @@ struct EventDef {
     float doppler       = 0.0f;
     int   maxInstances  = 0;      /* 0 = unlimited                           */
     float lowpassHz     = 22000.0f;
+    bool  noRepeat      = true;   /* never the same variant twice in a row   */
+    float cooldown      = 0.0f;   /* seconds between two starts              */
+    float delayMin      = 0.0f, delayMax = 0.0f; /* seconds before it sounds */
+    float fadeIn        = 0.0f;
+    float randomStart   = 0.0f;   /* fraction of the sample to skip at most  */
     std::vector<ParamMapping> params;
+};
+
+struct BusState {
+    int   bus = 0;
+    float volume = 1.0f;
+    float lowpassHz = 22000.0f;
+};
+
+/* A named mix: "chase", "pause". Several can be active at once. */
+struct StateDef {
+    std::string name;
+    float fade = 0.5f;
+    std::vector<BusState> buses;
 };
 
 } // namespace aul

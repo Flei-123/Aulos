@@ -16,7 +16,7 @@ your game   ->  aul_play("footstep") and forget
 ```
 
 Status: the runtime works and is measured, see **Verification** below. It is not
-a released product; there is no authoring GUI and no streaming yet.
+a released product; there is no authoring GUI.
 
 ## Why
 
@@ -195,6 +195,38 @@ edited by hand. Parameter targets are `volume`, `pitch` and `lowpass`; up to 8
 parameters per event; unknown parameter names are ignored on purpose so a bank
 can add a parameter before the game sets it.
 
+## Events, mix states and introspection
+
+Keys an event understands beyond sample, volume, pitch and 3D:
+
+| key | meaning |
+|---|---|
+| `no_repeat` | never the same variant twice in a row (default `true`) |
+| `cooldown` | seconds between two starts |
+| `delay` | seconds, or `[min, max]` |
+| `fade_in` | seconds |
+| `random_start` | `true`, or the largest fraction of the sample to skip |
+| `switch` | `{"group": "surface", "default": "snow", "cases": {"snow": "step.snow"}}` |
+| `layers` | events that start together |
+| `chain` | events that follow each other (only the last may loop or stream) |
+
+A switch follows `aul_play_options.switch_value` for one start, else
+`aul_set_switch`, else its default. One handle stands for all voices an event
+started. Chain timing is fixed at the start, so a later pitch change does not
+move the following steps.
+
+Mix states are declared next to events and switched with `aul_set_state`:
+
+```json
+"states": [{"name": "pause", "fade": 0.3,
+            "buses": {"sfx": {"volume": 0.3, "lowpass": 900}}}]
+```
+
+Unknown keys, parameter targets, buses and event names are load errors that name
+the event. `aul_set_occlusion` muffles one voice behind a wall,
+`aul_get_voices` lists what is playing and `aul_get_rejections` why something
+did not.
+
 ## Verification
 
 Two layers, both reproducible: `./build/test_aulos` asserts on numbers,
@@ -280,11 +312,10 @@ tools/compare_renders.py    diffs two renders segment by segment
 
 ## Not there yet
 
-Streaming from disk (everything is decoded into RAM), reverb and sends, HRTF,
-a real authoring tool, and an Unreal/Godot binding. On the web the bank and its
-samples are staged into the wasm heap up front, so a large bank costs memory
-before it costs anything else. The voice pool is a hard
-ceiling by design - if you need 500 voices, raise `max_voices` and pay for it.
+HRTF, a real authoring tool, and an Unreal/Godot binding. On the web the bank
+and its samples are staged into the wasm heap up front, so a large bank costs
+memory before it costs anything else. The voice pool is a hard ceiling by design
+- if you need 500 voices, raise `max_voices` and pay for it.
 
 ## License
 

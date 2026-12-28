@@ -17,7 +17,8 @@ extern "C" aul_result aul_create(const aul_config *config, aul_system **outSyste
 
     sys->shared.reset(new (std::nothrow) aul::VoiceShared[sys->maxVoices]);
     sys->voices.reset(new (std::nothrow) aul::Voice[sys->maxVoices]);
-    if (!sys->shared || !sys->voices) {
+    sys->monitors.reset(new (std::nothrow) aul::VoiceMonitor[sys->maxVoices]);
+    if (!sys->shared || !sys->voices || !sys->monitors) {
         delete sys;
         return AUL_ERR_OUT_OF_MEMORY;
     }

@@ -48,7 +48,7 @@ int main() {
     graph.rebuildOrder();
     std::vector<float> out(256, 0.0f);
     graph.buses[0]->buffer[3] = nan;
-    check("a poisoned bus is reported", !graph.foldDown(out.data(), 128));
+    check("a poisoned bus is reported", !graph.foldDown(out.data(), 128, 48000));
     bool finite = true;
     for (float v : out) finite &= std::isfinite(v);
     check("a poisoned bus reaches the output as silence", finite);

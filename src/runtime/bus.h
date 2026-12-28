@@ -3,6 +3,7 @@
 #ifndef AUL_RUNTIME_BUS_H
 #define AUL_RUNTIME_BUS_H
 
+#include "core/lowpass.h"
 #include "fx/effect.h"
 
 #include <atomic>
@@ -29,6 +30,10 @@ struct Bus {
     std::atomic<float>   targetVolume{1.0f};
     std::atomic<uint8_t> muted{0};  /* separate from the fader, see aul_set_bus_mute */
     float currentVolume = 1.0f;
+    /* what the active mix states add on top of the fader, audio thread only */
+    float stateGain = 1.0f;
+    float stateCutoff = 22000.0f;
+    LowPassState stateFilter;
     std::vector<float> buffer;      /* audio thread scratch, stereo interleaved */
     std::vector<std::unique_ptr<fx::Effect>> effects; /* pre fader, in order */
     std::vector<int> keys;          /* per effect: sidechain bus or -1 */
@@ -48,7 +53,7 @@ struct BusGraph {
     void clearBuffers(uint32_t frames);
     /* Runs effects and faders, feeds sends and sums every bus into its parent,
      * roots into out. Returns false if a bus had to be silenced (NaN/Inf). */
-    bool foldDown(float *out, uint32_t frames);
+    bool foldDown(float *out, uint32_t frames, uint32_t sampleRate);
 };
 
 /* A single NaN would poison every filter downstream and stay there forever. */

@@ -20,6 +20,8 @@ enum CmdType {
     CMD_SET_PITCH,
     CMD_SET_PARAM,
     CMD_SET_EFFECT, /* slot = bus, a = effect, b = parameter */
+    CMD_SET_OCCLUSION,
+    CMD_STATE,    /* a = state, b = on, f0 = fade seconds */
     CMD_MUSIC_INTENSITY, /* f0 */
     CMD_MUSIC_STINGER,   /* a = stinger */
     CMD_MUSIC_STOP       /* f0 = fade seconds */
@@ -36,6 +38,10 @@ struct Command {
     float    f0 = 0, f1 = 0;   /* volume / pitch / fade / param value         */
     float    px = 0, py = 0, pz = 0;
     float    vx = 0, vy = 0, vz = 0;
+    /* CMD_START: what the caller asked for on top of the bank */
+    float    userVolume = 1.0f, userPitch = 1.0f, occlusion = 0.0f;
+    uint32_t delayFrames = 0;
+    double   cursor = 0.0;
 };
 
 struct Reclaim {

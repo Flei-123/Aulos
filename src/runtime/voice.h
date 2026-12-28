@@ -3,6 +3,7 @@
 #define AUL_RUNTIME_VOICE_H
 
 #include "bank/bank_types.h"
+#include "core/lowpass.h"
 #include "core/math.h"
 
 #include <atomic>
@@ -17,6 +18,20 @@ struct VoiceShared {
     std::atomic<uint32_t> eventPlusOne{0};
     std::atomic<uint32_t> priority{0};
     std::atomic<uint64_t> sequence{0};
+    /* one play() may start several voices: they share the handle of the first
+     * and are limited as instances of the event that was asked for */
+    std::atomic<uint32_t> group{0};
+    std::atomic<uint32_t> rootPlusOne{0};
+};
+
+/* Written by the audio thread for tools that ask what is playing. */
+struct VoiceMonitor {
+    std::atomic<float>   gain{0.0f};
+    std::atomic<float>   pitch{1.0f};
+    std::atomic<float>   lowpass{22000.0f};
+    std::atomic<float>   occlusion{0.0f};
+    std::atomic<int32_t> bus{0};
+    std::atomic<uint8_t> delayed{0};
 };
 
 /* Owned by the audio thread. */
@@ -48,10 +63,10 @@ struct Voice {
     float    gainL = 0.0f, gainR = 0.0f;
     bool     gainPrimed = false;
 
-    /* two cascaded one pole sections -> 12 dB/oct, which is what makes
-     * occlusion sound like a wall instead of a blanket */
-    float    lpStateL = 0.0f, lpStateR = 0.0f;
-    float    lpState2L = 0.0f, lpState2R = 0.0f;
+    uint32_t delayFrames = 0; /* silent until this has passed */
+    float    occlusion = 0.0f, occlusionTarget = 0.0f;
+
+    LowPassState filter;
 };
 
 } // namespace aul

@@ -87,9 +87,18 @@ bool runEffects(BusGraph &graph, Bus &bus, uint32_t frames) {
     return clean;
 }
 
+void applyStateFilter(Bus &bus, uint32_t frames, uint32_t sampleRate) {
+    const LowPass filter(bus.stateCutoff, (double)sampleRate);
+    if (!filter.active) return;
+    float *data = bus.buffer.data();
+    for (uint32_t n = 0; n < frames; ++n)
+        filter.run(bus.stateFilter, 2, data[n * 2 + 0], data[n * 2 + 1]);
+}
+
 void applyFader(Bus &bus, uint32_t frames) {
-    const float target = bus.muted.load(std::memory_order_relaxed)
-                             ? 0.0f : bus.targetVolume.load(std::memory_order_relaxed);
+    const float fader = bus.muted.load(std::memory_order_relaxed)
+                            ? 0.0f : bus.targetVolume.load(std::memory_order_relaxed);
+    const float target = fader * bus.stateGain;
     float gain = bus.currentVolume;
     const float step = (target - gain) / (float)frames;
     float *data = bus.buffer.data();
@@ -113,11 +122,12 @@ void addScaled(float *dst, const float *src, uint32_t frames, float from, float 
 
 } // namespace
 
-bool BusGraph::foldDown(float *out, uint32_t frames) {
+bool BusGraph::foldDown(float *out, uint32_t frames, uint32_t sampleRate) {
     bool clean = true;
     for (int id : order) {
         Bus &bus = *buses[(size_t)id];
         clean &= runEffects(*this, bus, frames);
+        applyStateFilter(bus, frames, sampleRate);
         applyFader(bus, frames);
         for (auto &send : bus.sends) {
             const float level = send->level.load(std::memory_order_relaxed);
