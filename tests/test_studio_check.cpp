@@ -5,6 +5,8 @@
 #include "studio/check/loudness.h"
 #include "studio/check/measure.h"
 
+#include <algorithm>
+
 using harness::check;
 using harness::near;
 using namespace aul::studio;
@@ -48,6 +50,29 @@ static void testMeasurements() {
     near("half level on the right reads +6 dB to the left", measureStereo(lopsided).balanceDb, 6, 0.1);
 }
 
+/* quiet tone with a bang in it, as a film's mix comes */
+static std::vector<float> roughMix() {
+    std::vector<float> mix = fixture::tone(997, 6.0, 0.05f);
+    for (size_t i = 3 * kRate * 2; i < (3 * kRate + kRate / 10) * 2; ++i) mix[i] *= 18.0f;
+    return mix;
+}
+
+static void testMaster() {
+    std::vector<float> mix = roughMix();
+    const uint32_t frames = (uint32_t)(mix.size() / 2);
+    near("a mix is brought to its loudness, LUFS", aul_studio_master(mix.data(), frames, -16, -1, 60), -16, 0.4);
+    const Loudness now = measureLoudness(clipOf(mix));
+    near("and measures as it says, LUFS", now.integrated, -16, 0.4);
+    check("no peak leaves the ceiling", now.truePeakDb <= -1.0);
+
+    std::vector<float> quiet = fixture::tone(997, 3.0, 0.001f);
+    near("a whisper gets no louder than allowed, LUFS",
+         aul_studio_master(quiet.data(), (uint32_t)(quiet.size() / 2), -16, -1, 12), -48, 0.3);
+    std::vector<float> silence(kRate * 2, 0.0f);
+    aul_studio_master(silence.data(), kRate, -16, -1, 60);
+    check("silence stays silent", std::all_of(silence.begin(), silence.end(), [](float s) { return s == 0; }));
+}
+
 static void testAgainstScore(const std::string &dir) {
     const std::string head = "tempo 100\ninst lead = synth:organ\nsection a 2\n lead: ";
     writeText(dir + "/right.score", head + "a4:2 c5:2 | e5:2 d5:2\n");
@@ -80,6 +105,7 @@ static void testAgainstScore(const std::string &dir) {
 int main() {
     fixture::Scratch scratch;
     testMeasurements();
+    testMaster();
     testAgainstScore(scratch.dir);
     return harness::report();
 }

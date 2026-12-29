@@ -11,6 +11,8 @@ namespace {
 
 constexpr size_t kHop = kRate / 10; /* 100 ms */
 constexpr int kTaps = 12;           /* per oversampling phase */
+constexpr double kSilence = -69;    /* LUFS */
+constexpr int kMostPasses = 7;      /* of the limiter; a mix of one bang never gets there */
 
 /* K weighting of BS.1770 at 48 kHz: head shelf, then a highpass */
 void kWeighting(Biquad &shelf, Biquad &highpass) {
@@ -151,6 +153,23 @@ void limit(Clip &clip, float ceilingDb) {
         const float gain = (float)(sum / (double)std::min(i + 1, look + 1));
         clip.data[i * 2] *= gain;
         clip.data[i * 2 + 1] *= gain;
+    }
+}
+
+float bringTo(Clip &mix, float lufs, float ceilingDb, float mostDb, Loudness &result) {
+    result = measureLoudness(mix);
+    if (result.integrated <= kSilence) mostDb = 0;
+    const Clip before = mix;
+    float gain = std::min(lufs - (float)result.integrated, mostDb);
+    for (int pass = 0;; ++pass) {
+        mix = before;
+        mix.scale(dbToGain(gain));
+        limit(mix, ceilingDb);
+        result = measureLoudness(mix);
+        /* the limiter has taken some of it away again */
+        const float missing = std::min(lufs - (float)result.integrated, mostDb - gain);
+        if (std::fabs(missing) < 0.3f || pass == kMostPasses) return gain;
+        gain += missing;
     }
 }
 

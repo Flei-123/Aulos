@@ -3,6 +3,7 @@
 #include "aulos_studio.h"
 
 #include "studio/check/check.h"
+#include "studio/check/loudness.h"
 #include "studio/check/reference.h"
 #include "studio/json_out.h"
 #include "studio/sampler/sampler.h"
@@ -10,6 +11,7 @@
 #include "studio/score/orchestra.h"
 #include "studio/sfx/sound.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 
@@ -178,3 +180,13 @@ extern "C" char *aul_studio_run(const char *command, const char *params) {
 }
 
 extern "C" void aul_studio_free(char *reply) { std::free(reply); }
+
+extern "C" float aul_studio_master(float *stereo, uint32_t frames, float lufs, float ceiling_db, float most_db) {
+    if (!stereo) return 0;
+    aul::studio::Clip mix;
+    mix.data.assign(stereo, stereo + (size_t)frames * 2);
+    aul::studio::Loudness result;
+    aul::studio::bringTo(mix, lufs, ceiling_db, most_db, result);
+    std::copy(mix.data.begin(), mix.data.end(), stereo);
+    return (float)result.integrated;
+}

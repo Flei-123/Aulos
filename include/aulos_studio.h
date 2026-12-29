@@ -27,6 +27,11 @@ extern "C" {
 AUL_API char *aul_studio_run(const char *command, const char *params_json);
 AUL_API void  aul_studio_free(char *reply);
 
+/* Brings a finished 48 kHz stereo mix to an integrated loudness (LUFS, ITU-R BS.1770)
+ * with its true peaks below ceiling_db, but makes it at most most_db louder. Returns
+ * the loudness it has then. */
+AUL_API float aul_studio_master(float *stereo, uint32_t frames, float lufs, float ceiling_db, float most_db);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

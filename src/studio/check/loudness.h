@@ -23,6 +23,10 @@ Loudness measureLoudness(const Clip &clip);
 /* never lets the true peak exceed ceilingDb; 5 ms look ahead, 80 ms release */
 void limit(Clip &clip, float ceilingDb);
 
+/* Scales and limits a mix until its integrated loudness is `lufs`, but makes it at
+ * most `mostDb` louder. Returns the gain in dB; `result` is what came out. */
+float bringTo(Clip &mix, float lufs, float ceilingDb, float mostDb, Loudness &result);
+
 } // namespace aul::studio
 
 #endif

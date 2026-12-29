@@ -104,18 +104,8 @@ bool master(const Score &score, const std::string &baseDir, Clip &mix, float &ga
                              "\"attack\":30,\"release\":250}]";
     if (!apply(glue, baseDir, mix, nullptr, error)) return false;
 
-    const Clip glued = mix;
-    float makeup = score.lufs - (float)measureLoudness(mix).integrated;
-    for (int pass = 0; pass < 3; ++pass) {
-        mix = glued;
-        mix.scale(dbToGain(makeup));
-        limit(mix, score.ceiling);
-        result = measureLoudness(mix);
-        const float missing = score.lufs - (float)result.integrated;
-        if (std::fabs(missing) < 0.3f) break;
-        makeup += missing;
-    }
-    gain *= dbToGain(makeup);
+    const float ANY_GAIN = 100; /* its volumes are not levels */
+    gain *= dbToGain(bringTo(mix, score.lufs, score.ceiling, ANY_GAIN, result));
     return true;
 }
 
