@@ -64,27 +64,33 @@ std::string riser(const TemplateParams &p) {
                  {"end2", 880 / p.size}});
 }
 
-/* a loopable four cylinder at `rpm`; the bank curve bends it with the rpm
- * parameter at run time */
+/* a loopable four cylinder at `rpm`; the bank curves bend it with the rpm and
+ * load parameters at run time. Three rules keep it easy on the ear for hours:
+ * the pitch moves by less than the rpm does, as a gearbox full of octaves turns
+ * into a siren; the tone comes from an exhaust that rings low and not from
+ * overdriven edges, which end up between 2 and 5 kHz where hearing is most
+ * sensitive; and a throttle opens a lowpass, so that only full load sounds bright */
 std::string engine(const TemplateParams &p) {
     const double rpm = std::max(600.0f, p.rpm), firing = rpm / 30.0;
-    /* an even number of firing cycles keeps the half rate layer seamless too */
-    const double cycles = std::max(2.0, std::round(firing * 1.0) * 2.0), len = cycles / firing;
+    /* every partial fits a whole number of times into the loop, so it has no seam */
+    const double cycles = std::max(4.0, std::round(firing) * 2.0), len = cycles / firing, slow = 1 / len;
     return fill(R"({"duration":$len,"loop":true,"layers":[
- {"source":"saw","freq":$f,"filter":"lowpass","cutoff":$cut,"q":1.4,"drive":14,"attack":0,"release":0.001,"gain":-6},
- {"source":"square","freq":$half,"filter":"lowpass","cutoff":$cut2,"drive":8,"attack":0,"release":0.001,"gain":-9},
- {"source":"sine","freq":$f,"attack":0,"release":0.001,"gain":-5},
- {"source":"brown","filter":"bandpass","cutoff":$intake,"q":0.7,"gate_rate":$f,"gate_duty":0.55,"attack":0,"release":0.001,"gain":-3},
- {"source":"pink","filter":"highpass","cutoff":1800,"gate_rate":$f,"gate_duty":0.3,"attack":0,"release":0.001,"gain":-22,"width":1}],
- "fx":[{"type":"eq","bands":[{"type":"peak","freq":$body,"gain":6,"q":1.2},{"type":"highpass","freq":30}]},
-       {"type":"saturation","drive":6,"output":-3}],
+ {"source":"saw","freq":$f,"filter":"lowpass","cutoff":$cut,"q":0.7,"attack":0,"release":0.001,"gain":-7},
+ {"source":"triangle","freq":$uneven,"filter":"lowpass","cutoff":$cut,"attack":0,"release":0.001,"gain":-9},
+ {"source":"sine","freq":$f,"attack":0,"release":0.001,"gain":-4},
+ {"source":"sine","freq":$half,"attack":0,"release":0.001,"gain":-9},
+ {"source":"triangle","freq":$three,"filter":"lowpass","cutoff":$cut,"attack":0,"release":0.001,"gain":-15},
+ {"source":"brown","filter":"bandpass","cutoff":$intake,"q":0.6,"gate_rate":$f,"gate_duty":0.6,"attack":0,"release":0.001,"gain":-8,"width":0.6}],
+ "fx":[{"type":"eq","bands":[{"type":"peak","freq":$body,"gain":5,"q":0.9},{"type":"highpass","freq":35},{"type":"lowpass","freq":$dull}]},
+       {"type":"saturation","drive":2,"output":-1}],
  "event":{"parameters":[
-   {"name":"rpm","target":"pitch","default":$rpm,"curve":[[$rpm_low,$pitch_low],[$rpm,1.0],[$rpm_high,$pitch_high]]},
-   {"name":"load","target":"volume","default":1,"curve":[[0,0.55],[1,1.0]]}]}})",
-                {{"len", len}, {"f", firing}, {"half", firing / 2}, {"cut", 500 + 1800 * p.tone},
-                 {"cut2", 250 + 500 * p.tone}, {"intake", 350 + 500 * p.tone}, {"body", 140 / p.size},
-                 {"rpm", rpm}, {"rpm_low", rpm * 0.4}, {"rpm_high", rpm * 3.0}, {"pitch_low", 0.4},
-                 {"pitch_high", 3.0}});
+   {"name":"rpm","target":"pitch","default":$rpm,"curve":[[$rpm_low,0.5],[$rpm,1.0],[$rpm_high,2.1]]},
+   {"name":"load","target":"volume","default":1,"curve":[[0,0.4],[1,0.75]]},
+   {"name":"load","target":"lowpass","default":1,"curve":[[0,$closed],[1,$open]]}]}})",
+                {{"len", len}, {"f", firing}, {"half", firing / 2}, {"three", firing * 1.5}, {"uneven", firing + 3 * slow},
+                 {"cut", 450 + 700 * p.tone}, {"intake", 350 + 300 * p.tone}, {"body", 170 / p.size},
+                 {"dull", 1600 + 1800 * p.tone}, {"rpm", rpm}, {"rpm_low", rpm * 0.4}, {"rpm_high", rpm * 3.0},
+                 {"closed", 700 + 700 * p.tone}, {"open", 1800 + 2000 * p.tone}});
 }
 
 std::string laser(const TemplateParams &p) {

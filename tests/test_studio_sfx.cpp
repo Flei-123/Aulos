@@ -66,12 +66,30 @@ static void testRecording(const std::string &dir) {
     check("a layer starts in the middle of its recording", std::fabs(pitch.hz - 900.0f) < 5.0f, std::to_string(pitch.hz));
 }
 
+/* energy above `hz` over all of it */
+static double brightShare(const Clip &clip, double hz) {
+    const double keep = std::exp(-2.0 * aul::kPi * hz / aul::studio::kRate);
+    double low[2] = {}, bright = 0, all = 0;
+    for (size_t i = 0; i < clip.frames(); ++i) {
+        const double x = clip.data[i * 2];
+        low[0] += (1 - keep) * (x - low[0]);
+        const double once = x - low[0];
+        low[1] += (1 - keep) * (once - low[1]);
+        bright += (once - low[1]) * (once - low[1]);
+        all += x * x;
+    }
+    return all > 0 ? bright / all : 1;
+}
+
 static void testLoopAndErrors(const std::string &dir) {
     fixture::run("sound.build", "{\"name\":\"motor\",\"template\":\"engine\",\"rpm\":3000,\"dir\":\"" + dir + "\"}");
     Clip loop;
     readClip(dir + "/motor.wav", loop);
     const float seam = loop.frames() ? std::fabs(loop.data[(loop.frames() - 1) * 2] - loop.data[0]) : 1;
     check("engine loop closes without a jump", seam < 0.12f, "seam " + std::to_string(seam));
+    const double bright = brightShare(loop, 1500);
+    check("an engine heard for hours keeps out of the ear's most sensitive octaves", bright < 0.003,
+          "share above 1.5 kHz " + std::to_string(bright));
 
     check("a typo in a recipe is refused",
           !fixture::run("sound.build", "{\"name\":\"x\",\"dir\":\"" + dir +
