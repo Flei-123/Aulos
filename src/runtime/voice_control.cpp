@@ -74,3 +74,16 @@ extern "C" int aul_set_parameter(aul_system *sys, aul_instance inst, const char 
     });
     return found;
 }
+
+extern "C" aul_result aul_pause_voices(aul_system *sys, int paused, const char *exceptBus) {
+    if (!sys) return AUL_ERR_INVALID_ARG;
+    const int exempt = exceptBus ? sys->mix.find(exceptBus) : -1;
+    if (exceptBus && exempt < 0) return AUL_ERR_NOT_FOUND;
+    Command cmd;
+    cmd.type = aul::CMD_PAUSE_VOICES;
+    cmd.a = exempt;
+    cmd.b = paused ? 1 : 0;
+    std::lock_guard<std::mutex> lock(sys->allocMutex);
+    aul::post(sys, cmd);
+    return AUL_OK;
+}

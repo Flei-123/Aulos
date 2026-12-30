@@ -16,6 +16,7 @@ const char *const kBank = R"({
     {"name": "late", "bus": "sfx", "sample": "a.wav", "delay": 0.1},
     {"name": "soft", "bus": "sfx", "sample": "long.wav", "fade_in": 0.2},
     {"name": "middle", "bus": "sfx", "sample": "ramp.wav", "random_start": 0.8},
+    {"name": "rise", "bus": "sfx", "sample": "ramp.wav"},
     {"name": "step.snow", "bus": "sfx", "sample": "a.wav"},
     {"name": "step.wood", "bus": "sfx", "sample": "b.wav"},
     {"name": "step", "switch": {"group": "surface", "default": "snow",
@@ -134,6 +135,39 @@ void mixing(Score &s, aul_system *sys) {
     render(sys, 0.05);
 }
 
+void pausing(Score &s, aul_system *sys) {
+    /* ramp.wav rises by 0.8 a second: its level tells where in the sound we are */
+    const aul_instance ramp = aul_play(sys, "rise");
+    const float before = peak(render(sys, 0.3));
+    aul_pause_voices(sys, 1, nullptr);
+    render(sys, 0.05);
+    const float held = peak(render(sys, 2.0));
+    s.check("a paused sound is silent", held == 0.0f, std::to_string(held));
+    s.check("and still belongs to its handle", aul_is_playing(sys, ramp) == 1);
+    s.check("what starts during the pause is heard", near(playOnce(sys, "step.snow"), centre(0.1f)));
+    aul_pause_voices(sys, 0, nullptr);
+    const float after = peak(render(sys, 0.02));
+    s.check("it goes on where it stopped", after >= before && after < before + 0.03f,
+            std::to_string(before) + " -> " + std::to_string(after));
+
+    aul_pause_voices(sys, 1, nullptr);
+    aul_stop(sys, ramp, 0.5f);
+    render(sys, 0.05);
+    s.check("a paused sound can be stopped", aul_is_playing(sys, ramp) == 0);
+    aul_pause_voices(sys, 0, nullptr);
+
+    const aul_instance bed = aul_play(sys, "bed"), tone = aul_play(sys, "tone");
+    render(sys, 0.05);
+    s.check("the exempt bus has to exist", aul_pause_voices(sys, 1, "nope") == AUL_ERR_NOT_FOUND);
+    aul_pause_voices(sys, 1, "music");
+    render(sys, 0.05);
+    s.check("the exempt bus goes on, alone", near(peak(render(sys, 0.2)), centre(0.5f)));
+    aul_pause_voices(sys, 0, nullptr);
+    aul_stop(sys, bed, 0.0f);
+    aul_stop(sys, tone, 0.0f);
+    render(sys, 0.05);
+}
+
 void introspection(Score &s, aul_system *sys) {
     const aul_instance bed = aul_play(sys, "bed");
     s.check("a known parameter is taken", aul_set_parameter(sys, bed, "rpm", 1.0f) == 1);
@@ -193,6 +227,7 @@ int main() {
     timing(score, sys);
     containers(score, sys);
     mixing(score, sys);
+    pausing(score, sys);
     introspection(score, sys);
     aul_destroy(sys);
     strict(score);

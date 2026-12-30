@@ -21,6 +21,7 @@ enum CmdType {
     CMD_SET_PARAM,
     CMD_SET_EFFECT, /* slot = bus, a = effect, b = parameter */
     CMD_SET_OCCLUSION,
+    CMD_PAUSE_VOICES, /* a = bus that goes on or -1, b = on */
     CMD_STATE,    /* a = state, b = on, f0 = fade seconds */
     CMD_MUSIC_INTENSITY, /* f0 */
     CMD_MUSIC_STINGER,   /* a = stinger */

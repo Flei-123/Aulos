@@ -222,6 +222,9 @@ Mix states are declared next to events and switched with `aul_set_state`:
             "buses": {"sfx": {"volume": 0.3, "lowpass": 900}}}]
 ```
 
+`aul_pause_voices(sys, 1, "music")` makes everything that plays stand still, except
+one bus; what starts afterwards (a menu) is heard. With 0 all goes on where it was.
+
 Unknown keys, parameter targets, buses and event names are load errors that name
 the event. `aul_set_occlusion` muffles one voice behind a wall,
 `aul_get_voices` lists what is playing and `aul_get_rejections` why something

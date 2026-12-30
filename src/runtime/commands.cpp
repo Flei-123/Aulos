@@ -9,8 +9,8 @@ void stateCommand(aul_system *sys, const Command &cmd);
 namespace {
 
 void stopVoice(aul_system *sys, uint32_t slot, Voice &v, float fadeSeconds) {
-    /* a sound that has not begun has nothing to fade */
-    if (fadeSeconds <= 0.0f || v.delayFrames > 0) {
+    /* a sound that has not begun or stands still has nothing to fade */
+    if (fadeSeconds <= 0.0f || v.delayFrames > 0 || v.paused) {
         endVoice(sys, slot, v);
     } else {
         v.stopping = true;
@@ -52,6 +52,25 @@ void startVoice(aul_system *sys, const Command &cmd) {
         v.paramValues[p] = def.params[p].defaultValue;
 }
 
+bool belongsTo(const aul_system *sys, int bus, int ancestor) {
+    /* bounded: a bank may declare parents in a loop */
+    for (size_t hops = 0; bus >= 0 && hops <= sys->mix.buses.size(); ++hops) {
+        if (bus == ancestor) return true;
+        bus = sys->mix.buses[(size_t)bus]->parent;
+    }
+    return false;
+}
+
+void pauseVoices(aul_system *sys, bool on, int exemptBus) {
+    for (uint32_t i = 0; i < sys->maxVoices; ++i) {
+        Voice &v = sys->voices[i];
+        if (!v.playing) continue;
+        if (!on) v.parked = false;
+        else if (exemptBus >= 0 && belongsTo(sys, v.bus, exemptBus)) continue;
+        v.paused = on;
+    }
+}
+
 void voiceCommand(aul_system *sys, const Command &cmd) {
     Voice &v = sys->voices[cmd.slot];
     if (!v.playing || v.generation != cmd.generation) return;
@@ -81,6 +100,8 @@ void processCommands(aul_system *sys) {
                 if (sys->voices[i].playing) stopVoice(sys, i, sys->voices[i], cmd.f0);
         } else if (cmd.type == CMD_SET_EFFECT) {
             sys->mix.buses[cmd.slot]->effects[(size_t)cmd.a]->set(cmd.b, cmd.f0);
+        } else if (cmd.type == CMD_PAUSE_VOICES) {
+            pauseVoices(sys, cmd.b != 0, cmd.a);
         } else if (cmd.type == CMD_STATE) {
             stateCommand(sys, cmd);
         } else if (cmd.type >= CMD_MUSIC_INTENSITY) {

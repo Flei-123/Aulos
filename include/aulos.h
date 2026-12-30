@@ -187,6 +187,12 @@ typedef enum aul_play_status {
 AUL_API aul_instance aul_play_ex(aul_system *sys, const char *event_name,
                                  const aul_play_options *options, aul_play_status *out_status);
 
+/* Every voice that plays now stands still, and goes on where it was with
+ * paused 0. Voices started in between are heard: a menu has sounds of its own.
+ * Voices on except_bus (NULL: none) and the buses below it go on, and so does
+ * aul_music_*. A paused voice can still be stopped, moved and changed. */
+AUL_API aul_result aul_pause_voices(aul_system *sys, int paused, const char *except_bus);
+
 /* The value switch events of this group follow until it is changed. */
 AUL_API void aul_set_switch(aul_system *sys, const char *group, const char *value);
 

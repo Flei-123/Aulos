@@ -63,6 +63,9 @@ struct Voice {
     float    gainL = 0.0f, gainR = 0.0f;
     bool     gainPrimed = false;
 
+    bool     paused = false;     /* fades out over one block, then stands still */
+    bool     parked = false;     /* paused and faded out */
+
     uint32_t delayFrames = 0; /* silent until this has passed */
     float    occlusion = 0.0f, occlusionTarget = 0.0f;
 

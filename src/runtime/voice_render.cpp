@@ -73,6 +73,12 @@ bool mixVoice(Voice &v, Reader reader, const Targets &t, const LowPass &filter, 
     return finished;
 }
 
+/* Exactly silent, whatever the steps of the fade added up to. */
+void park(Voice &v) {
+    v.gainL = v.gainR = 0.0f;
+    v.parked = true;
+}
+
 } // namespace
 
 void endVoice(aul_system *sys, uint32_t slot, Voice &v) {
@@ -88,13 +94,15 @@ void renderVoices(aul_system *sys, uint32_t frames, uint32_t &activeCount) {
         Voice &v = sys->voices[i];
         if (!v.playing) continue;
         ++activeCount;
+        if (v.paused && (v.parked || !v.gainPrimed)) continue;
 
         const EventDef &def = sys->events[(size_t)v.eventId];
         glideOcclusion(sys, v, frames);
         const bool streamed = v.stream >= 0;
         const uint32_t channels = streamed ? sys->streams.channels(v.stream)
                                            : sys->samples[(size_t)v.sampleId].channels;
-        const Targets t = voiceTargets(sys, v, def, channels >= 2);
+        Targets t = voiceTargets(sys, v, def, channels >= 2);
+        if (v.paused) t.gainL = t.gainR = 0.0f;
         const LowPass filter(t.cutoff, sampleRate);
         report(sys->monitors[i], v, t);
         if (v.delayFrames >= frames) {
@@ -110,6 +118,7 @@ void renderVoices(aul_system *sys, uint32_t frames, uint32_t &activeCount) {
                      : mixVoice(v, SampleReader{sys->samples[(size_t)v.sampleId], v.loop}, t, filter,
                                 dst, frames - skip);
         if (finished) endVoice(sys, i, v);
+        else if (v.paused) park(v);
     }
 }
 
