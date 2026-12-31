@@ -103,6 +103,7 @@ bool checkBusKeys(aul_system *sys, const auljson::Value &list) {
 }
 
 aul_result loadEvents(aul_system *sys, const auljson::Value &list) {
+    aul::loadSamplesAhead(sys, list);
     for (const auljson::Value &entry : list.array) {
         aul_result result = aul::loadEvent(sys, entry);
         if (result != AUL_OK) return result;

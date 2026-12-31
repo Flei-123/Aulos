@@ -86,7 +86,8 @@ typedef struct aul_stats {
  * bank.json" is not a path any longer - it is an entry in an archive. Aulos
  * does not want to know what an archive is, so the host hands it one function:
  * give me the bytes of this path. Return 1 and fill out and len on success, 0 on
- * failure. Aulos calls `release` with the same pointer when it is done. Set it
+ * failure. While a bank loads the calls come from several threads, but never two
+ * at once. Aulos calls `release` with the same pointer when it is done. Set it
  * to null to go back to fopen/ma_decoder_init_file. */
 typedef int  (*aul_read_fn)(const char *path, void **out, size_t *len, void *user);
 typedef void (*aul_release_fn)(void *bytes, void *user);

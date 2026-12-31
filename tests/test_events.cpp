@@ -2,6 +2,7 @@
 // What a bank can declare about an event, measured on the offline mix.
 #include "event_fixture.h"
 
+#include <atomic>
 #include <set>
 
 using namespace fixture;
@@ -205,6 +206,48 @@ void strict(Score &s) {
     }
 }
 
+/* Many samples decode side by side: each event keeps its own one, the reader is never entered twice. */
+void manySamples(Score &s) {
+    static std::atomic<int> inside, most, reads;
+    inside = most = reads = 0;
+    const int count = 200;
+    std::string bank = R"({"events":[)";
+    for (int i = 0; i < count; ++i) {
+        const std::string n = std::to_string(i);
+        files()["many" + n + ".wav"] = wav(constant(0.004f * (float)(i + 1), 0.05));
+        bank += (i ? "," : "") + (R"({"name":"many)" + n) + R"(","samples":["many)" + n + R"(.wav","many)" + n + R"(.wav"]})";
+    }
+    files()["many.json"] = bank + "]}";
+    aul_config config = {kRate, 32, 0, nullptr};
+    aul_system *sys = nullptr;
+    aul_create(&config, &sys);
+    aul_set_reader(sys, [](const char *path, void **out, size_t *len, void *user) {
+        if (++inside > most) most = (int)inside;
+        ++reads;
+        const int found = readFile(path, out, len, user);
+        --inside;
+        return found;
+    }, releaseFile, nullptr);
+    const bool loaded = aul_load_bank(sys, "many.json") == AUL_OK;
+    s.check("two hundred samples load", loaded, aul_last_error(sys));
+    s.check("each is read once, one at a time", reads == count + 1 && most == 1, std::to_string((int)reads));
+    int right = 0;
+    for (int i = 0; loaded && i < count; ++i) {
+        aul_play(sys, ("many" + std::to_string(i)).c_str());
+        const float top = peak(render(sys, 0.02));
+        aul_stop_all(sys, 0.0f);
+        render(sys, 0.06);
+        const float level = 0.004f * (float)(i + 1) * std::sqrt(0.5f); /* a mono sample in the middle */
+        right += std::fabs(top - level) < 0.001f;
+    }
+    s.check("each event plays its own sample", right == count, std::to_string(right));
+    files()["many.json"] = bank + R"(,{"name":"gone","sample":"gone.wav"}]})";
+    const bool refused = aul_load_bank(sys, "many.json") == AUL_ERR_FILE;
+    s.check("a missing sample is still named", refused && std::string(aul_last_error(sys)).find("gone.wav") != std::string::npos,
+            aul_last_error(sys));
+    aul_destroy(sys);
+}
+
 void limiter(Score &s) {
     std::vector<float> hot(9600, 0.0f);
     for (size_t i = 100; i < hot.size(); ++i) hot[i] = (i % 7 == 0) ? 1.8f : 0.2f;
@@ -231,6 +274,7 @@ int main() {
     introspection(score, sys);
     aul_destroy(sys);
     strict(score);
+    manySamples(score);
     limiter(score);
     return score.finish();
 }
