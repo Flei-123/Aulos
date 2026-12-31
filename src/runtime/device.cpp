@@ -8,6 +8,12 @@ namespace aul {
 namespace {
 
 void countDropout(aul_system *sys, ma_uint32 frames) {
+#ifdef __EMSCRIPTEN__
+    /* An AudioWorklet has no clock: asking for the time there aborts the program. Callbacks are
+     * counted, late ones cannot be told. */
+    (void)frames;
+    sys->callbacks.fetch_add(1, std::memory_order_relaxed);
+#else
     const auto now = std::chrono::steady_clock::now();
     if (sys->callbacks.fetch_add(1, std::memory_order_relaxed) > 0) {
         const double gap = std::chrono::duration<double>(now - sys->lastCallback).count();
@@ -17,6 +23,7 @@ void countDropout(aul_system *sys, ma_uint32 frames) {
             sys->dropouts.fetch_add(1, std::memory_order_relaxed);
     }
     sys->lastCallback = now;
+#endif
 }
 
 void deviceCallback(ma_device *device, void *output, const void *, ma_uint32 frames) {
